@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>年度代表字｜教室大螢幕即時文字牆</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="wall-body" data-theme="paper">
+  <!-- Header Bar -->
+  <header class="wall-header">
+    <div class="wall-title-group">
+      <div class="brand-seal">字</div>
+      <div>
+        <h1 id="wallTitleDisplay">年度代表字文字牆</h1>
+      </div>
+      <div class="wall-meta-pills">
+        <span class="stat-chip">班級 <strong id="roomChipVal">801</strong></span>
+        <span class="stat-chip">總投稿 <strong id="totalVotesVal">0</strong></span>
+        <span class="stat-chip">代表字 <strong id="uniqueWordsVal">0</strong></span>
+      </div>
+    </div>
+
+    <div class="wall-toolbar">
+      <button id="btnShowQr" type="button" class="wall-btn wall-btn-highlight">📱 學生掃碼加入</button>
+      <a id="linkToScanner" href="index.html" target="_blank" class="wall-btn hide-in-present">📸 開啟掃描端</a>
+      <button id="btnCycleTheme" type="button" class="wall-btn">🎨 切換主題</button>
+      <button id="btnToggleCounts" type="button" class="wall-btn">🏷️ 顯示票數</button>
+      <button id="btnExportPng" type="button" class="wall-btn hide-in-present">🖼️ 匯出海報</button>
+      <button id="btnOpenAdmin" type="button" class="wall-btn hide-in-present">🛠️ 教師管理</button>
+      <button id="btnWallSettings" type="button" class="wall-btn hide-in-present">⚙️ 設定</button>
+      <button id="btnRefreshNow" type="button" class="wall-btn hide-in-present" title="立即同步">🔄</button>
+      <button id="btnFullscreen" type="button" class="wall-btn" title="全螢幕投影">⛶ 全螢幕</button>
+    </div>
+  </header>
+
+  <!-- Live Spotlight Notification -->
+  <div id="liveSpotlight" class="live-spotlight" aria-live="polite">
+    <span>✨</span>
+    <span id="spotWord" class="spot-word">【韌】</span>
+    <span id="spotDetail">最新投稿！</span>
+  </div>
+
+  <!-- Main Word Cloud Stage -->
+  <main id="wallStageWrap" class="wall-stage">
+    <div id="wordCloudStage"></div>
+
+    <div id="emptyWall" class="empty-wall">
+      <div class="empty-char">字</div>
+      <h2>等待全班掃描年度代表字…</h2>
+      <p>出現越多次的字，畫面上的字體就會越大！點選下方「顯示學生掃碼 QR Code」讓同學用手機掃描學習單，或先載入示範資料預覽效果。</p>
+      <div class="empty-actions">
+        <button id="btnEmptyQr" type="button" class="btn btn-primary btn-lg">📱 顯示學生掃碼 QR Code</button>
+        <button id="btnLoadDemo" type="button" class="btn btn-secondary btn-lg">✨ 載入示範班級資料</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Footer Leaderboard & Sync Status -->
+  <footer class="wall-footer">
+    <div id="podiumStrip" class="podium-strip">
+      <span style="font-size:13px;opacity:0.75;">等待同學掃描學習單送出第一個年度代表字…</span>
+    </div>
+    <div class="sync-indicator">
+      <span id="syncDot" class="pulse-dot local"></span>
+      <span id="syncStatusText">本機試用模式</span>
+    </div>
+  </footer>
+
+  <!-- QR Code Join Modal -->
+  <div id="qrModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>📱 全班掃碼加入掃描學習單</h3>
+        <button id="btnCloseQr" type="button" class="modal-close">×</button>
+      </div>
+      <div class="qr-container">
+        <span id="qrRoomBadge" class="badge badge-ai">班級代碼：801</span>
+        <div class="qr-frame">
+          <div id="qrCanvasHolder"></div>
+        </div>
+        <p style="margin:0;font-size:14px;color:#475569;">
+          請同學開啟手機相機掃描 QR Code，對準學習單上的年度代表字拍下即可自動辨識送出！
+        </p>
+        <div id="qrLocalWarning" class="hidden" style="background:#fef3c7;color:#92400e;padding:8px 12px;border-radius:10px;font-size:12px;text-align:left;">
+          ⚠️ 目前以本機檔案開啟（file://），手機無法直接連入本機檔案。請將本資料夾上傳至 GitHub Pages 或 Netlify Drop（HTTPS）後再投影此 QR Code 給學生掃描。
+        </div>
+        <div id="qrUrlText" class="qr-url-box"></div>
+        <button id="btnCopyJoinUrl" type="button" class="btn btn-primary" style="width:100%;">📋 複製學生連線網址</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Word Detail Modal (Click any word on wall) -->
+  <div id="wordDetailModal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>代表字統計與同學感言</h3>
+        <button id="btnCloseWordDetail" type="button" class="modal-close">×</button>
+      </div>
+      <div class="word-detail-hero">
+        <div id="detailChar" class="word-detail-char">韌</div>
+        <div>
+          <div id="detailMeta" style="font-weight:800;font-size:16px;">第 1 名 ・ 共 11 票</div>
+          <div style="font-size:13px;color:#64748b;margin-top:2px;">以下為選擇這個字的同學紀錄與理由：</div>
+        </div>
+      </div>
+      <div id="detailEntryList" class="entry-list"></div>
+    </div>
+  </div>
+
+  <!-- Teacher Admin Modal -->
+  <div id="adminModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:580px;">
+      <div class="modal-header">
+        <h3>🛠️ 教師管理後台</h3>
+        <button id="btnCloseAdmin" type="button" class="modal-close">×</button>
+      </div>
+
+      <div class="field-group" style="background:#f8fafc;padding:12px;border-radius:12px;border:1px solid #e2e8f0;">
+        <label>合併異體字／錯別字（例如將「台」併入「臺」）</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="mergeFromInput" type="text" class="input-field" placeholder="來源字（如：台）" maxlength="6" />
+          <span style="font-weight:800;">→</span>
+          <input id="mergeToInput" type="text" class="input-field" placeholder="合併成（如：臺）" maxlength="6" />
+          <button id="btnMergeWords" type="button" class="btn btn-primary btn-sm">合併</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+        <button id="btnExportCsv" type="button" class="btn btn-secondary btn-sm">📊 匯出 CSV 統計表</button>
+        <button id="btnAdminLoadDemo" type="button" class="btn btn-secondary btn-sm">✨ 載入示範班級資料</button>
+        <button id="btnClearRoom" type="button" class="btn btn-danger btn-sm" style="margin-left:auto;">🗑️ 清空本班級資料</button>
+      </div>
+
+      <div style="font-size:13px;font-weight:700;color:#475569;margin-bottom:6px;">最新投稿紀錄（可單筆刪除）</div>
+      <div id="adminEntryList" class="entry-list"></div>
+    </div>
+  </div>
+
+  <!-- Wall Settings Modal -->
+  <div id="wallSettingsModal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>⚙️ 大螢幕文字牆設定</h3>
+        <button id="btnCloseWallSettings" type="button" class="modal-close">×</button>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgWallTitle">文字牆顯示標題</label>
+        <input id="cfgWallTitle" type="text" class="input-field" placeholder="例如：2026 我們的年度代表字" />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgGasUrl">Google Apps Script 網頁應用程式網址</label>
+        <input id="cfgGasUrl" type="url" class="input-field" placeholder="https://script.google.com/macros/s/.../exec" />
+        <small>貼上部署完成的 Apps Script 網址即可開啟全班多支手機即時同步；留空為本機試用模式。</small>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgRoom">班級／活動代碼</label>
+        <input id="cfgRoom" type="text" class="input-field" placeholder="例如：801（輸入 ALL 可合併顯示全校所有班級）" />
+      </div>
+
+      <div class="form-row">
+        <div class="field-group">
+          <label for="cfgTheme">投影視覺主題</label>
+          <select id="cfgTheme" class="input-field">
+            <option value="paper">書法宣紙（明亮典雅）</option>
+            <option value="neon">星夜霓虹（暗房高對比）</option>
+            <option value="festival">慶典紅金（歲末迎新）</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="cfgPollSec">雲端同步間隔（秒）</label>
+          <input id="cfgPollSec" type="number" min="2" max="30" class="input-field" value="3" />
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgTeacherPin">教師管理密碼（需與 Apps Script TEACHER_PIN 一致）</label>
+        <input id="cfgTeacherPin" type="password" class="input-field" placeholder="預設 1234" />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+        <button id="btnSaveWallSettings" type="button" class="btn btn-primary">儲存並重新同步</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/wordcloud.js"></script>
+  <script src="js/wall.js"></script>
+</body>
+</html>

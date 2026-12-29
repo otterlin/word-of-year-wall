@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>年度代表字｜手機掃描辨識</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="scanner-body">
+  <main class="scanner-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand-title">
+        <div class="brand-seal">字</div>
+        <div>
+          <h1>年度代表字掃描</h1>
+          <p>對準學習單手寫字，即時匯聚文字牆</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <a id="linkToWall" href="wall.html" class="btn btn-secondary btn-sm">🖥️ 文字牆</a>
+        <button id="btnOpenSettings" type="button" class="btn btn-secondary btn-sm">⚙️ 設定</button>
+      </div>
+    </header>
+
+    <!-- Status Bar -->
+    <div class="status-strip">
+      <div class="status-left">
+        <span id="connectionBadge" class="badge badge-local">💻 本機試用模式</span>
+        <span id="roomDisplay" class="room-pill">班級：801</span>
+      </div>
+      <span id="engineModeBadge" class="badge badge-ai">AI 優先</span>
+    </div>
+
+    <!-- Camera & Capture Card -->
+    <section class="card camera-card">
+      <div id="cameraViewport" class="camera-viewport">
+        <video id="cameraVideo" playsinline autoplay muted class="hidden"></video>
+        <img id="uploadedPreview" alt="已拍攝的學習單" class="preview-photo hidden" />
+
+        <div id="cameraPlaceholder" class="camera-placeholder">
+          <div class="cam-icon">📷</div>
+          <p>點擊開啟手機鏡頭對準學習單，或直接用下方「拍照／選圖」按鈕上傳</p>
+          <button id="btnStartCamera" type="button" class="btn btn-primary btn-sm">開啟掃描鏡頭</button>
+        </div>
+
+        <div id="scanOverlay" class="scan-overlay hidden">
+          <div id="scanBox" class="scan-box size-md">
+            <span class="scan-corner tl"></span>
+            <span class="scan-corner tr"></span>
+            <span class="scan-corner bl"></span>
+            <span class="scan-corner br"></span>
+          </div>
+          <div id="scanHintText" class="scan-hint-pill">將學習單上的「年度代表字」對準黃框內</div>
+        </div>
+
+        <div id="ocrLoading" class="ocr-loading hidden">
+          <div class="spinner"></div>
+          <div id="ocrLoadingText" style="font-weight:700;font-size:15px;">辨識手寫字中…</div>
+        </div>
+      </div>
+
+      <!-- Frame Size & Word Mode Controls -->
+      <div class="frame-controls">
+        <div class="segmented" aria-label="掃描框大小">
+          <button type="button" data-box-size="sm">小框</button>
+          <button type="button" data-box-size="md" class="active">中框</button>
+          <button type="button" data-box-size="lg">大框</button>
+        </div>
+        <button id="btnToggleWordMode" type="button" class="btn btn-secondary btn-sm">目前：單字</button>
+      </div>
+
+      <!-- Primary Capture Buttons -->
+      <div class="capture-actions">
+        <button id="btnCapture" type="button" class="btn btn-primary btn-lg">
+          📸 拍攝並辨識代表字
+        </button>
+        <label class="btn btn-secondary btn-lg" style="cursor:pointer;">
+          🖼️ 拍照/選圖
+          <input id="photoFileInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+      </div>
+
+      <!-- Secondary Actions -->
+      <div class="sub-actions">
+        <label class="toggle-label">
+          <input id="rapidModeToggle" type="checkbox" />
+          <span>教師連續掃描模式</span>
+        </label>
+        <button id="btnManualQuick" type="button" class="btn btn-secondary btn-sm">✍️ 直接手動輸入</button>
+      </div>
+    </section>
+
+    <!-- Confirm & Edit Card (Shown after scan or manual click) -->
+    <section id="confirmCard" class="card confirm-card hidden">
+      <div class="confirm-header">
+        <h2>確認辨識結果（點字可修正）</h2>
+        <span id="engineBadge" class="badge badge-ai">Gemini AI</span>
+      </div>
+
+      <div class="confirm-grid">
+        <div class="crop-preview-wrap">
+          <img id="cropPreviewImg" alt="裁切的手寫字影像" />
+        </div>
+        <div class="word-input-box">
+          <label for="wordInput">辨識出的年度代表字</label>
+          <input
+            id="wordInput"
+            type="text"
+            class="word-big-input"
+            maxlength="6"
+            placeholder="字"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <div id="candidatesRow" class="candidates-row hidden"></div>
+
+      <div class="form-row">
+        <input id="studentInput" type="text" class="input-field" maxlength="20" placeholder="座號／姓名（選填）" />
+        <input id="reasonInput" type="text" class="input-field" maxlength="100" placeholder="為什麼選這個字？（選填）" />
+      </div>
+
+      <div class="confirm-actions">
+        <button id="btnRescan" type="button" class="btn btn-secondary">重拍</button>
+        <button id="btnSubmitWord" type="button" class="btn btn-primary btn-lg">🚀 送出到文字牆</button>
+      </div>
+    </section>
+
+    <!-- Local Scan History -->
+    <section id="historyCard" class="card hidden">
+      <div style="font-size:14px;font-weight:700;color:var(--text-muted);">本次已送出紀錄</div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>⚙️ 連線與辨識引擎設定</h3>
+        <button id="btnCloseSettings" type="button" class="modal-close" aria-label="關閉">×</button>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgGasUrl">Google Apps Script 後端網址（全班同步用）</label>
+        <div style="display:flex;gap:8px;">
+          <input id="cfgGasUrl" type="url" class="input-field" placeholder="https://script.google.com/macros/s/.../exec" />
+          <button id="btnTestGas" type="button" class="btn btn-secondary btn-sm">測試連線</button>
+        </div>
+        <small>留空則使用本機試用模式。老師可由「大螢幕文字牆」產生 QR Code 讓學生掃碼自動帶入此網址。</small>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgRoom">班級／活動代碼</label>
+        <input id="cfgRoom" type="text" class="input-field" placeholder="例如：801、2026-創客班" />
+        <small>同一份試算表可依班級代碼分開統計不同班級的文字牆。</small>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgEngine">手寫辨識引擎</label>
+        <select id="cfgEngine" class="input-field">
+          <option value="auto">自動雙引擎（優先 Gemini AI，無金鑰自動切離線 OCR）</option>
+          <option value="gemini">僅使用 Gemini Vision AI（最高手寫準確率）</option>
+          <option value="tesseract">僅使用離線瀏覽器 OCR（免 API Key）</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgGeminiKey">本機 Gemini API Key（選填）</label>
+        <input id="cfgGeminiKey" type="password" class="input-field" placeholder="AIza..." />
+        <small>若老師已在 Google Apps Script 後端設定 GEMINI_API_KEY，學生此欄可完全留空。</small>
+      </div>
+
+      <div class="field-group">
+        <label for="cfgMaxChars">預設辨識字數</label>
+        <select id="cfgMaxChars" class="input-field">
+          <option value="1">單一年度代表字（建議）</option>
+          <option value="4">年度代表字詞（2～4 字）</option>
+        </select>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+        <button id="btnSaveSettings" type="button" class="btn btn-primary">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/ocr.js"></script>
+  <script src="js/scanner.js"></script>
+</body>
+</html>

@@ -1,0 +1,497 @@
+/**
+ * 教室大螢幕即時文字牆主控程式（wall.html）
+ * 功能：即時輪詢 Google 試算表 / 本機 BroadcastChannel 同步、新投稿浮現播報、
+ *       QR Code 產生、點擊字詞看全班感言、教師管理（刪除、合併異體字、清空、匯出 PNG/CSV）
+ */
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  let cfg = WOY.loadConfig();
+  let currentData = { words: [], entries: [], totalSubmissions: 0, uniqueWords: 0, rooms: [] };
+  let prevCountMap = new Map();
+  let hasLoadedOnce = false;
+  let pollTimer = null;
+  let spotlightTimer = null;
+  let resizeTimer = null;
+
+  const stageWrap = $('wallStageWrap');
+  const stageEl = $('wordCloudStage');
+  const emptyWall = $('emptyWall');
+  const podiumStrip = $('podiumStrip');
+
+  function init() {
+    applyConfigToUI();
+    bindEvents();
+
+    // 監聽同瀏覽器本機分頁即時同步
+    WOY.onLocalUpdate(() => {
+      if (!WOY.isCloudMode(cfg)) {
+        refreshData(false);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => renderWall(false), 160);
+    });
+
+    refreshData(true);
+    restartPolling();
+  }
+
+  function applyConfigToUI() {
+    cfg = WOY.loadConfig();
+    document.body.dataset.theme = cfg.theme || 'paper';
+    $('wallTitleDisplay').textContent = cfg.wallTitle || '年度代表字文字牆';
+    $('roomChipVal').textContent = cfg.room || '801';
+
+    const isCloud = WOY.isCloudMode(cfg);
+    $('syncDot').className = 'pulse-dot' + (isCloud ? '' : ' local');
+    $('syncStatusText').textContent = isCloud ? '雲端試算表即時同步中' : '本機試用模式（可開啟設定串接試算表）';
+
+    // 同步掃描頁連結
+    const scanUrl = buildScannerJoinUrl();
+    $('linkToScanner').href = scanUrl;
+
+    // 填入設定欄
+    $('cfgWallTitle').value = cfg.wallTitle || '年度代表字文字牆';
+    $('cfgGasUrl').value = cfg.gasUrl || '';
+    $('cfgRoom').value = cfg.room || '801';
+    $('cfgTheme').value = cfg.theme || 'paper';
+    $('cfgPollSec').value = String(Math.round((cfg.pollIntervalMs || 3500) / 1000));
+    $('cfgTeacherPin').value = cfg.teacherPin || '1234';
+  }
+
+  function buildScannerJoinUrl() {
+    const u = new URL('index.html', window.location.href);
+    if (cfg.gasUrl) u.searchParams.set('gas', cfg.gasUrl);
+    if (cfg.room) u.searchParams.set('room', cfg.room);
+    if (cfg.maxChars && Number(cfg.maxChars) !== 1) u.searchParams.set('maxChars', String(cfg.maxChars));
+    return u.toString();
+  }
+
+  function bindEvents() {
+    // 主題快速循環切換
+    $('btnCycleTheme').addEventListener('click', () => {
+      const order = ['paper', 'neon', 'festival'];
+      const labels = { paper: '書法宣紙', neon: '星夜霓虹', festival: '慶典紅金' };
+      const idx = order.indexOf(cfg.theme || 'paper');
+      const next = order[(idx + 1) % order.length];
+      cfg = WOY.saveConfig({ theme: next });
+      document.body.dataset.theme = next;
+      renderWall(false);
+      WOY.showToast('已切換主題：' + labels[next]);
+    });
+
+    // 顯示／隱藏票數標籤
+    $('btnToggleCounts').addEventListener('click', () => {
+      stageWrap.classList.toggle('show-counts');
+      const on = stageWrap.classList.contains('show-counts');
+      $('btnToggleCounts').textContent = on ? '🏷️ 隱藏票數' : '🏷️ 顯示票數';
+    });
+
+    // 全螢幕投影
+    $('btnFullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+        document.body.classList.add('presentation-mode');
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+        document.body.classList.remove('presentation-mode');
+      }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) {
+        document.body.classList.remove('presentation-mode');
+      }
+    });
+
+    // QR Code 學生加入彈窗
+    $('btnShowQr').addEventListener('click', openQrModal);
+    $('btnEmptyQr').addEventListener('click', openQrModal);
+    $('btnCloseQr').addEventListener('click', () => $('qrModal').classList.remove('open'));
+    $('qrModal').addEventListener('click', (e) => {
+      if (e.target === $('qrModal')) $('qrModal').classList.remove('open');
+    });
+    $('btnCopyJoinUrl').addEventListener('click', async () => {
+      const url = buildScannerJoinUrl();
+      try {
+        await navigator.clipboard.writeText(url);
+        WOY.showToast('已複製學生掃描網址！');
+      } catch (_) {
+        WOY.showToast('請手動選取上方網址複製');
+      }
+    });
+
+    // 示範資料按鈕
+    $('btnLoadDemo').addEventListener('click', loadDemoAndRender);
+    $('btnAdminLoadDemo').addEventListener('click', () => {
+      loadDemoAndRender();
+      $('adminModal').classList.remove('open');
+    });
+
+    // 匯出 PNG 海報
+    $('btnExportPng').addEventListener('click', () => {
+      if (!currentData.words || currentData.words.length === 0) {
+        WOY.showToast('目前尚無文字資料可匯出');
+        return;
+      }
+      WOY_CLOUD.exportPosterPng(currentData.words, {
+        theme: cfg.theme || 'paper',
+        title: cfg.wallTitle || '年度代表字文字牆',
+        subtitle: `班級：${cfg.room || 'ALL'} ｜ 共 ${currentData.totalSubmissions} 人次參與・${currentData.uniqueWords} 個代表字`
+      });
+      WOY.showToast('已下載高解析度文字牆 PNG 海報！');
+    });
+
+    // 匯出 CSV
+    $('btnExportCsv').addEventListener('click', exportCsv);
+
+    // 設定彈窗
+    $('btnWallSettings').addEventListener('click', () => {
+      applyConfigToUI();
+      $('wallSettingsModal').classList.add('open');
+    });
+    $('btnCloseWallSettings').addEventListener('click', () => $('wallSettingsModal').classList.remove('open'));
+    $('wallSettingsModal').addEventListener('click', (e) => {
+      if (e.target === $('wallSettingsModal')) $('wallSettingsModal').classList.remove('open');
+    });
+    $('btnSaveWallSettings').addEventListener('click', () => {
+      const sec = Math.max(2, Math.min(30, Number($('cfgPollSec').value) || 3));
+      cfg = WOY.saveConfig({
+        wallTitle: $('cfgWallTitle').value.trim() || '年度代表字文字牆',
+        gasUrl: $('cfgGasUrl').value.trim(),
+        room: $('cfgRoom').value.trim() || '801',
+        theme: $('cfgTheme').value,
+        pollIntervalMs: sec * 1000,
+        teacherPin: $('cfgTeacherPin').value.trim() || '1234'
+      });
+      applyConfigToUI();
+      prevCountMap = new Map();
+      hasLoadedOnce = false;
+      $('wallSettingsModal').classList.remove('open');
+      refreshData(true);
+      restartPolling();
+      WOY.showToast('文字牆設定已更新！');
+    });
+
+    // 立即重新整理
+    $('btnRefreshNow').addEventListener('click', () => {
+      refreshData(false);
+      WOY.showToast('已同步最新資料');
+    });
+
+    // 字詞詳情彈窗
+    $('btnCloseWordDetail').addEventListener('click', () => $('wordDetailModal').classList.remove('open'));
+    $('wordDetailModal').addEventListener('click', (e) => {
+      if (e.target === $('wordDetailModal')) $('wordDetailModal').classList.remove('open');
+    });
+
+    // 教師管理後台彈窗
+    $('btnOpenAdmin').addEventListener('click', () => {
+      renderAdminList();
+      $('adminModal').classList.add('open');
+    });
+    $('btnCloseAdmin').addEventListener('click', () => $('adminModal').classList.remove('open'));
+    $('adminModal').addEventListener('click', (e) => {
+      if (e.target === $('adminModal')) $('adminModal').classList.remove('open');
+    });
+
+    // 教師合併字詞
+    $('btnMergeWords').addEventListener('click', async () => {
+      const fromWord = $('mergeFromInput').value.trim();
+      const toWord = $('mergeToInput').value.trim();
+      if (!fromWord || !toWord) {
+        WOY.showToast('請輸入要合併的來源字與目標字');
+        return;
+      }
+      try {
+        const res = await WOY.mergeWords(cfg, fromWord, toWord, cfg.teacherPin);
+        $('mergeFromInput').value = '';
+        $('mergeToInput').value = '';
+        WOY.showToast(`已將【${fromWord}】合併至【${toWord}】（更新 ${res.updated || 0} 筆）`);
+        await refreshData(false);
+        renderAdminList();
+      } catch (err) {
+        WOY.showToast('合併失敗：' + err.message, 3800);
+      }
+    });
+
+    // 教師清空本班級資料
+    $('btnClearRoom').addEventListener('click', async () => {
+      const ok = window.confirm(`確定要清空班級「${cfg.room}」目前文字牆上的所有紀錄嗎？（Google 試算表內會標記為 deleted 保留備查）`);
+      if (!ok) return;
+      try {
+        await WOY.clearRoom(cfg, cfg.teacherPin);
+        prevCountMap = new Map();
+        WOY.showToast('已清空本班級文字牆');
+        await refreshData(false);
+        renderAdminList();
+      } catch (err) {
+        WOY.showToast('清空失敗：' + err.message, 3800);
+      }
+    });
+  }
+
+  function loadDemoAndRender() {
+    if (WOY.isCloudMode(cfg)) {
+      const goLocal = window.confirm('目前為雲端試算表連線模式，是否暫時切回「本機試用模式」來預覽示範班級文字牆？（您可隨時在設定貼回試算表網址）');
+      if (!goLocal) return;
+      cfg = WOY.saveConfig({ gasUrl: '' });
+      applyConfigToUI();
+    }
+    WOY.seedDemoData(cfg.room || '801');
+    prevCountMap = new Map();
+    hasLoadedOnce = false;
+    refreshData(true);
+    WOY.showToast('已載入 65 筆模擬班級年度代表字！點擊任意字可看感言');
+  }
+
+  function restartPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    const interval = Math.max(2000, Number(cfg.pollIntervalMs) || 3500);
+    pollTimer = setInterval(() => {
+      refreshData(false);
+    }, interval);
+  }
+
+  async function refreshData(isInitial) {
+    try {
+      const data = await WOY.fetchWallData(cfg);
+      const changedWords = detectChanges(data.words || []);
+      currentData = data;
+
+      $('totalVotesVal').textContent = String(data.totalSubmissions || 0);
+      $('uniqueWordsVal').textContent = String(data.uniqueWords || 0);
+
+      const timeStr = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const modeLabel = WOY.isCloudMode(cfg) ? '雲端同步' : '本機即時同步';
+      $('syncStatusText').textContent = `${modeLabel}｜更新於 ${timeStr}`;
+
+      renderWall(true);
+      renderPodium();
+
+      if (!isInitial && hasLoadedOnce && changedWords.length > 0) {
+        const latest = changedWords[0];
+        showLiveSpotlight(latest.word, latest.count);
+      }
+
+      // 更新 prevCountMap
+      prevCountMap = new Map();
+      (data.words || []).forEach((w) => prevCountMap.set(w.word, w.count));
+      hasLoadedOnce = true;
+    } catch (err) {
+      $('syncStatusText').textContent = '連線暫時中斷：' + err.message;
+    }
+  }
+
+  function detectChanges(words) {
+    const updates = [];
+    words.forEach((w) => {
+      const old = prevCountMap.get(w.word) || 0;
+      if (w.count > old) {
+        updates.push({ word: w.word, count: w.count, delta: w.count - old });
+      }
+    });
+    return updates;
+  }
+
+  function renderWall(useAnimationDiff) {
+    const words = currentData.words || [];
+    if (words.length === 0) {
+      stageEl.innerHTML = '';
+      emptyWall.classList.remove('hidden');
+      return;
+    }
+    emptyWall.classList.add('hidden');
+
+    const rect = stageEl.getBoundingClientRect();
+    const layout = WOY_CLOUD.computeLayout(words, rect.width, rect.height, cfg.theme || 'paper');
+    const diffMap = useAnimationDiff ? prevCountMap : new Map(words.map((w) => [w.word, w.count]));
+    WOY_CLOUD.renderToDom(stageEl, layout, diffMap, openWordDetail);
+  }
+
+  function renderPodium() {
+    const top = (currentData.words || []).slice(0, 5);
+    podiumStrip.innerHTML = '';
+    if (top.length === 0) {
+      podiumStrip.innerHTML = '<span style="font-size:13px;opacity:0.75;">等待同學掃描學習單送出第一個年度代表字…</span>';
+      return;
+    }
+    const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+    top.forEach((item, idx) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'podium-item';
+      chip.innerHTML = `<span class="podium-rank">${medals[idx] || ''}</span><span class="podium-word">${escapeHtml(item.word)}</span><span class="podium-count">${item.count} 票</span>`;
+      chip.addEventListener('click', () => openWordDetail(item.word));
+      podiumStrip.appendChild(chip);
+    });
+  }
+
+  function showLiveSpotlight(word, count) {
+    const el = $('liveSpotlight');
+    $('spotWord').textContent = `【${word}】`;
+    $('spotDetail').textContent = `最新投稿！目前累計 ${count} 票`;
+    el.classList.add('show');
+    clearTimeout(spotlightTimer);
+    spotlightTimer = setTimeout(() => {
+      el.classList.remove('show');
+    }, 3200);
+  }
+
+  function openWordDetail(word) {
+    const found = (currentData.words || []).find((w) => w.word === word);
+    if (!found) return;
+
+    const total = Math.max(1, currentData.totalSubmissions || 1);
+    const pct = Math.round((found.count / total) * 100);
+    const rank = (currentData.words || []).findIndex((w) => w.word === word) + 1;
+
+    $('detailChar').textContent = found.word;
+    $('detailMeta').textContent = `第 ${rank} 名 ・ 共 ${found.count} 票（佔全班 ${pct}%）`;
+
+    const list = $('detailEntryList');
+    list.innerHTML = '';
+    const entries = (found.entries || []).slice().reverse();
+
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="entry-item">尚無詳細紀錄</div>';
+    } else {
+      entries.forEach((e) => {
+        const row = document.createElement('div');
+        row.className = 'entry-item';
+        const who = e.student ? escapeHtml(e.student) : '匿名同學';
+        const reason = e.reason ? escapeHtml(e.reason) : '<span style="color:#94a3b8;">（未填寫理由）</span>';
+        const timeStr = e.timestamp ? new Date(e.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:700;margin-bottom:2px;">${who} <span class="entry-meta">${timeStr}</span></div>
+            <div>${reason}</div>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    $('wordDetailModal').classList.add('open');
+  }
+
+  function openQrModal() {
+    const joinUrl = buildScannerJoinUrl();
+    $('qrUrlText').textContent = joinUrl;
+    $('qrRoomBadge').textContent = '班級代碼：' + (cfg.room || '801');
+
+    const isFileProto = window.location.protocol === 'file:';
+    $('qrLocalWarning').classList.toggle('hidden', !isFileProto);
+
+    const holder = $('qrCanvasHolder');
+    holder.innerHTML = '';
+
+    if (typeof window.QRCode === 'function') {
+      try {
+        new window.QRCode(holder, {
+          text: joinUrl,
+          width: 240,
+          height: 240,
+          colorDark: '#111827',
+          colorLight: '#ffffff',
+          correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
+        });
+      } catch (_) {
+        renderQrFallbackImg(holder, joinUrl);
+      }
+    } else {
+      renderQrFallbackImg(holder, joinUrl);
+    }
+
+    $('qrModal').classList.add('open');
+  }
+
+  function renderQrFallbackImg(holder, url) {
+    const img = document.createElement('img');
+    img.width = 240;
+    img.height = 240;
+    img.alt = '學生掃描連線 QR Code';
+    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}`;
+    holder.appendChild(img);
+  }
+
+  function renderAdminList() {
+    const list = $('adminEntryList');
+    list.innerHTML = '';
+    const entries = (currentData.entries || []).slice(0, 80);
+
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="entry-item">目前沒有任何投稿紀錄</div>';
+      return;
+    }
+
+    entries.forEach((e) => {
+      const row = document.createElement('div');
+      row.className = 'entry-item';
+      const who = e.student || '匿名';
+      const timeStr = e.timestamp ? new Date(e.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
+      row.innerHTML = `
+        <div>
+          <strong style="font-family:var(--font-serif);font-size:20px;color:var(--primary);margin-right:8px;">${escapeHtml(e.word)}</strong>
+          <span>${escapeHtml(who)}</span>
+          <span class="entry-meta">・${timeStr}</span>
+          ${e.reason ? `<div class="entry-meta" style="margin-top:2px;">${escapeHtml(e.reason)}</div>` : ''}
+        </div>
+        <button type="button" class="btn btn-danger btn-sm">刪除</button>
+      `;
+      row.querySelector('button').addEventListener('click', async () => {
+        try {
+          await WOY.deleteEntry(cfg, e.id, cfg.teacherPin);
+          WOY.showToast(`已刪除【${e.word}】`);
+          await refreshData(false);
+          renderAdminList();
+        } catch (err) {
+          WOY.showToast('刪除失敗：' + err.message, 3600);
+        }
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function exportCsv() {
+    const entries = currentData.entries || [];
+    if (entries.length === 0) {
+      WOY.showToast('目前無資料可匯出');
+      return;
+    }
+    const header = ['時間', '班級代碼', '年度代表字', '座號姓名', '選擇理由', '辨識方式'];
+    const rows = entries.map((e) => [
+      e.timestamp || '',
+      e.room || '',
+      e.word || '',
+      e.student || '',
+      e.reason || '',
+      e.engine || ''
+    ]);
+    const csvBody = [header, ...rows]
+      .map((r) => r.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(','))
+      .join('\r\n');
+
+    const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `年度代表字_${cfg.room || 'ALL'}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    WOY.showToast('已下載班級 CSV 統計資料！');
+  }
+
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
