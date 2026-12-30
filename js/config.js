@@ -284,6 +284,70 @@
     return { ok: true, id, word: record.word, room: record.room, timestamp: ts, mode: 'local' };
   }
 
+  /**
+   * 整批上傳多筆代表字（優先呼叫 GAS batch_submit；若舊版後端不支援則自動逐筆相容上傳）
+   */
+  async function submitBatchWords(cfg, items, onProgress) {
+    const cleanItems = (items || [])
+      .map((it) => ({
+        word: sanitizeWord(it.word),
+        room: (it.room || cfg.room || '801').trim(),
+        student: String(it.student || '').trim(),
+        reason: String(it.reason || '').trim(),
+        engine: String(it.engine || 'pdf-batch').trim()
+      }))
+      .filter((it) => Boolean(it.word));
+
+    if (cleanItems.length === 0) {
+      throw new Error('沒有勾選任何有效的年度代表字');
+    }
+
+    if (isCloudMode(cfg)) {
+      if (onProgress) onProgress(`正在整批寫入雲端試算表（共 ${cleanItems.length} 筆）…`);
+      try {
+        const res = await postGas(cfg.gasUrl, {
+          action: 'batch_submit',
+          room: cfg.room || '801',
+          items: cleanItems
+        });
+        if (res && res.ok) {
+          return { ok: true, inserted: res.inserted || cleanItems.length, mode: 'cloud-batch' };
+        }
+        // 若舊版 GAS 尚未更新 batch_submit，自動降級為逐筆上傳
+        if (res && String(res.error || '').includes('不支援')) {
+          let done = 0;
+          for (const it of cleanItems) {
+            if (onProgress) onProgress(`正在上傳至雲端（${done + 1} / ${cleanItems.length}）…`);
+            await postGas(cfg.gasUrl, Object.assign({ action: 'submit' }, it));
+            done++;
+          }
+          return { ok: true, inserted: done, mode: 'cloud-sequential' };
+        }
+        throw new Error((res && res.error) || '整批上傳失敗');
+      } catch (err) {
+        throw err;
+      }
+    }
+
+    // 本機模式一次寫入
+    const entries = getLocalEntries();
+    const now = Date.now();
+    cleanItems.forEach((it, idx) => {
+      entries.push({
+        id: 'LB' + now + '-' + idx + '-' + Math.floor(Math.random() * 1000),
+        timestamp: new Date(now + idx).toISOString(),
+        room: it.room,
+        word: it.word,
+        student: it.student,
+        reason: it.reason,
+        engine: it.engine,
+        status: 'active'
+      });
+    });
+    setLocalEntries(entries);
+    return { ok: true, inserted: cleanItems.length, mode: 'local-batch' };
+  }
+
   async function deleteEntry(cfg, id, pin) {
     if (isCloudMode(cfg)) {
       const res = await postGas(cfg.gasUrl, { action: 'delete', id, pin });
@@ -419,6 +483,7 @@
     getGas,
     fetchWallData,
     submitWord,
+    submitBatchWords,
     deleteEntry,
     mergeWords,
     clearRoom,

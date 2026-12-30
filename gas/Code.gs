@@ -144,6 +144,10 @@ function doPost(e) {
       return jsonResponse_(handleSubmit_(data));
     }
 
+    if (action === 'batch_submit') {
+      return jsonResponse_(handleBatchSubmit_(data));
+    }
+
     if (action === 'delete') {
       if (!verifyPin_(data.pin)) {
         return jsonResponse_({ ok: false, error: '教師管理密碼錯誤' });
@@ -298,6 +302,53 @@ function handleSubmit_(data) {
 }
 
 /**
+ * 處理整批匯入投稿（一次寫入多筆，適合 PDF 整批掃描辨識）
+ */
+function handleBatchSubmit_(data) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (items.length === 0) {
+    return { ok: false, error: '沒有可寫入的資料' };
+  }
+
+  const defaultRoom = String(data.room || '預設班級').trim().substring(0, 30) || '預設班級';
+  const rows = [];
+  const now = new Date();
+  const baseTs = Date.now();
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i] || {};
+    const word = sanitizeWord_(it.word);
+    if (!word) continue;
+    const room = String(it.room || defaultRoom).trim().substring(0, 30) || defaultRoom;
+    const student = String(it.student || '').trim().substring(0, 30);
+    const reason = String(it.reason || '').trim().substring(0, 150);
+    const engine = String(it.engine || 'pdf-batch').trim().substring(0, 30);
+    const id = 'B' + baseTs + '-' + i + '-' + Math.floor(Math.random() * 1000);
+    rows.push([id, now, room, word, student, reason, engine, 'active']);
+  }
+
+  if (rows.length === 0) {
+    return { ok: false, error: '沒有有效的年度代表字可寫入' };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getOrCreateSheet_();
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, rows.length, 8).setValues(rows);
+    return {
+      ok: true,
+      inserted: rows.length,
+      room: defaultRoom,
+      timestamp: now.toISOString()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * 軟刪除單筆紀錄
  */
 function handleDelete_(data) {
@@ -430,10 +481,18 @@ function handleRecognize_(data) {
   }
   const mimeType = String(data.mimeType || 'image/jpeg');
   const maxChars = data.maxChars === undefined || data.maxChars === null ? 0 : Number(data.maxChars);
+  const fullPage = Boolean(data.fullPage);
 
-  const promptText = maxChars === 1
-    ? '這張圖片是臺灣學生在學習單上手寫的「年度代表字」（通常是 1 個繁體中文字，也可能是手寫毛筆字、原子筆或鉛筆字，畫面中央最大的那個手寫字就是目標，請忽略周圍印刷說明文字或格線）。請辨識這個手寫字，並只回傳純 JSON（不要 markdown 標記），格式為：{"word":"辨識出的單一繁體中文字","candidates":["最可能第1字","第2可能字","第3可能字"],"confidence":0.95}。如果完全看不出文字，word 請回傳空字串。'
-    : '這張圖片是臺灣學生在學習單上手寫的「年度代表字或代表詞語」（可能是 1 個字、2 個字，也可能是 3 個字以上的詞語、四字成語或短句，請完整辨識畫面中央最醒目的所有手寫字，不要截斷成單字，並忽略周圍印刷說明文字或格線）。請辨識這個手寫字詞，並只回傳純 JSON（不要 markdown 標記），格式為：{"word":"完整辨識出的繁體中文","candidates":["最可能完整結果","第2可能結果","第3可能結果"],"confidence":0.95}。如果完全看不出文字，word 請回傳空字串。';
+  let promptText = '';
+  if (fullPage) {
+    promptText = maxChars === 1
+      ? '這是一張掃描的臺灣學生「年度代表字」作業學習單整頁圖片。請從整張學習單中找出學生手寫的「年度代表字」（通常是畫面中最醒目、最大或寫在代表字格子裡的 1 個繁體中文字，請忽略印刷題目），並若看得到，也一併擷取學生的「座號/姓名」與「選擇理由摘要（30字內）」。請只回傳純 JSON（不要 markdown）：{"word":"單一繁體中文字","candidates":["第1可能","第2可能","第3可能"],"student":"座號或姓名，沒有則空字串","reason":"理由摘要，沒有則空字串","confidence":0.95}。若該頁是空白或看不出代表字，word 回傳空字串。'
+      : '這是一張掃描的臺灣學生「年度代表字」作業學習單整頁圖片。請從整張學習單中找出學生手寫的「年度代表字或代表詞語」（可能是 1 字、2 字、或 3 字以上的成語短詞，通常是畫面中最醒目或寫在代表字格子裡的手寫字，請勿截斷成單字並忽略印刷題目），並若看得到，也一併擷取學生的「座號/姓名」與「選擇理由摘要（30字內）」。請只回傳純 JSON（不要 markdown）：{"word":"完整辨識出的繁體中文","candidates":["第1可能","第2可能","第3可能"],"student":"座號或姓名，沒有則空字串","reason":"理由摘要，沒有則空字串","confidence":0.95}。若該頁是空白或看不出代表字，word 回傳空字串。';
+  } else {
+    promptText = maxChars === 1
+      ? '這張圖片是臺灣學生在學習單上手寫的「年度代表字」（通常是 1 個繁體中文字，也可能是手寫毛筆字、原子筆或鉛筆字，畫面中央最大的那個手寫字就是目標，請忽略周圍印刷說明文字或格線）。請辨識這個手寫字，並只回傳純 JSON（不要 markdown 標記），格式為：{"word":"辨識出的單一繁體中文字","candidates":["最可能第1字","第2可能字","第3可能字"],"confidence":0.95}。如果完全看不出文字，word 請回傳空字串。'
+      : '這張圖片是臺灣學生在學習單上手寫的「年度代表字或代表詞語」（可能是 1 個字、2 個字，也可能是 3 個字以上的詞語、四字成語或短句，請完整辨識畫面中央最醒目的所有手寫字，不要截斷成單字，並忽略周圍印刷說明文字或格線）。請辨識這個手寫字詞，並只回傳純 JSON（不要 markdown 標記），格式為：{"word":"完整辨識出的繁體中文","candidates":["最可能完整結果","第2可能結果","第3可能結果"],"confidence":0.95}。如果完全看不出文字，word 請回傳空字串。';
+  }
 
   const payload = {
     contents: [
@@ -490,6 +549,8 @@ function handleRecognize_(data) {
             ok: true,
             word: word,
             candidates: candidates.slice(0, 4),
+            student: String(resultObj.student || '').trim().substring(0, 30),
+            reason: String(resultObj.reason || '').trim().substring(0, 150),
             confidence: Number(resultObj.confidence || 0.85),
             model: model
           };

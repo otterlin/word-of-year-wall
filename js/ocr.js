@@ -152,13 +152,65 @@
   }
 
   /**
+   * 從任意 Canvas 裁切（可選）並前處理，供 PDF 整批匯入辨識使用
+   * - normRect: { x, y, w, h } 範圍 0~1；若為 null 則使用整頁（最大邊 1024px 讓整頁字跡清楚）
+   */
+  function preprocessCanvas(sourceCanvas, normRect) {
+    const srcW = sourceCanvas.width;
+    const srcH = sourceCanvas.height;
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (normRect && normRect.w > 0.02 && normRect.h > 0.02) {
+      sx = Math.max(0, Math.round(normRect.x * srcW));
+      sy = Math.max(0, Math.round(normRect.y * srcH));
+      sw = Math.max(16, Math.min(srcW - sx, Math.round(normRect.w * srcW)));
+      sh = Math.max(16, Math.min(srcH - sy, Math.round(normRect.h * srcH)));
+    }
+
+    const maxDim = normRect ? 680 : 1080;
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const outW = Math.max(64, Math.round(sw * scale));
+    const outH = Math.max(64, Math.round(sh * scale));
+
+    const colorCanvas = document.createElement('canvas');
+    colorCanvas.width = outW;
+    colorCanvas.height = outH;
+    const ctx = colorCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
+
+    enhanceContrast_(ctx, outW, outH, normRect ? 1.24 : 1.16);
+    const jpegDataUrl = colorCanvas.toDataURL('image/jpeg', 0.86);
+
+    const pad = Math.round(Math.max(outW, outH) * 0.12);
+    const binCanvas = document.createElement('canvas');
+    binCanvas.width = outW + pad * 2;
+    binCanvas.height = outH + pad * 2;
+    const bctx = binCanvas.getContext('2d', { willReadFrequently: true });
+    bctx.fillStyle = '#ffffff';
+    bctx.fillRect(0, 0, binCanvas.width, binCanvas.height);
+    bctx.drawImage(colorCanvas, pad, pad);
+    binarizeOtsu_(bctx, binCanvas.width, binCanvas.height);
+    const binaryDataUrl = binCanvas.toDataURL('image/png');
+
+    return { jpegDataUrl, binaryDataUrl };
+  }
+
+  /**
    * Gemini Vision AI 直連呼叫（使用前端設定的 API Key）
    */
-  async function recognizeWithGeminiDirect(jpegDataUrl, apiKey, maxChars) {
+  async function recognizeWithGeminiDirect(jpegDataUrl, apiKey, maxChars, fullPage) {
     const base64 = jpegDataUrl.split(',')[1];
-    const promptText = maxChars === 1
-      ? '這張圖片是臺灣學生在學習單上手寫的「年度代表字」（通常是 1 個繁體中文字，也可能是鉛筆、原子筆或毛筆手寫字；請專注辨識畫面中央最醒目的手寫字，忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"單一繁體中文字","candidates":["第1可能字","第2可能字","第3可能字"],"confidence":0.95}。若看不出文字，word 回傳空字串。'
-      : '這張圖片是臺灣學生在學習單上手寫的「年度代表字或代表詞語」（可能是 1 個字、2 個字，也可能是 3 個字以上的詞語、四字成語或短句；請完整辨識畫面中央最醒目的所有手寫字，不要截斷成單字，並忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"完整辨識出的繁體中文","candidates":["最可能完整結果","第2可能結果","第3可能結果"],"confidence":0.95}。若看不出文字，word 回傳空字串。';
+    let promptText = '';
+    if (fullPage) {
+      promptText = maxChars === 1
+        ? '這是一張掃描的臺灣學生「年度代表字」作業學習單整頁圖片。請從整張學習單中找出學生手寫的「年度代表字」（通常是畫面中最醒目、最大或寫在代表字格子裡的 1 個繁體中文字，忽略印刷題目），若看得到也一併擷取「座號/姓名」與「選擇理由摘要（30字內）」。請只回傳純 JSON：{"word":"單一繁體中文字","candidates":["第1可能","第2可能","第3可能"],"student":"座號或姓名，沒有則空字串","reason":"理由摘要，沒有則空字串","confidence":0.95}。若空白則 word 回傳空字串。'
+        : '這是一張掃描的臺灣學生「年度代表字」作業學習單整頁圖片。請從整張學習單中找出學生手寫的「年度代表字或代表詞語」（可能是 1 字、2 字、或 3 字以上的成語短詞，請完整辨識不要截斷成單字，忽略印刷題目），若看得到也一併擷取「座號/姓名」與「選擇理由摘要（30字內）」。請只回傳純 JSON：{"word":"完整辨識出的繁體中文","candidates":["第1可能","第2可能","第3可能"],"student":"座號或姓名，沒有則空字串","reason":"理由摘要，沒有則空字串","confidence":0.95}。若空白則 word 回傳空字串。';
+    } else {
+      promptText = maxChars === 1
+        ? '這張圖片是臺灣學生在學習單上手寫的「年度代表字」（通常是 1 個繁體中文字，也可能是鉛筆、原子筆或毛筆手寫字；請專注辨識畫面中央最醒目的手寫字，忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"單一繁體中文字","candidates":["第1可能字","第2可能字","第3可能字"],"confidence":0.95}。若看不出文字，word 回傳空字串。'
+        : '這張圖片是臺灣學生在學習單上手寫的「年度代表字或代表詞語」（可能是 1 個字、2 個字，也可能是 3 個字以上的詞語、四字成語或短句；請完整辨識畫面中央最醒目的所有手寫字，不要截斷成單字，並忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"完整辨識出的繁體中文","candidates":["最可能完整結果","第2可能結果","第3可能結果"],"confidence":0.95}。若看不出文字，word 回傳空字串。';
+    }
 
     const payload = {
       contents: [
@@ -200,6 +252,8 @@
         return {
           word,
           candidates: dedupe_(word ? [word, ...candidates] : candidates).slice(0, 4),
+          student: String(parsed.student || '').trim(),
+          reason: String(parsed.reason || '').trim(),
           confidence: Number(parsed.confidence || 0.9),
           engine: 'gemini-direct',
           engineLabel: `Gemini AI (${model})`
@@ -214,12 +268,13 @@
   /**
    * 透過 Google Apps Script 代理呼叫 Gemini Vision（全班學生免填 API Key）
    */
-  async function recognizeWithGasProxy(jpegDataUrl, gasUrl, maxChars) {
+  async function recognizeWithGasProxy(jpegDataUrl, gasUrl, maxChars, fullPage) {
     const res = await global.WOY.postGas(gasUrl, {
       action: 'recognize',
       imageBase64: jpegDataUrl,
       mimeType: 'image/jpeg',
-      maxChars: maxChars === undefined || maxChars === null ? 0 : maxChars
+      maxChars: maxChars === undefined || maxChars === null ? 0 : maxChars,
+      fullPage: Boolean(fullPage)
     });
     if (!res.ok) {
       const err = new Error(res.error || '後端 AI 辨識失敗');
@@ -233,6 +288,8 @@
     return {
       word,
       candidates: dedupe_(word ? [word, ...candidates] : candidates).slice(0, 4),
+      student: String(res.student || '').trim(),
+      reason: String(res.reason || '').trim(),
       confidence: Number(res.confidence || 0.88),
       engine: 'gemini-cloud',
       engineLabel: 'Gemini AI（雲端班級金鑰）'
@@ -323,9 +380,10 @@
    * - preference = 'gemini': 強制使用 Gemini（雲端或本機 Key）
    * - preference = 'tesseract': 直接使用離線 OCR
    */
-  async function recognize(images, cfg, onProgress) {
+  async function recognize(images, cfg, onProgress, options) {
     const pref = cfg.enginePreference || 'auto';
     const maxChars = cfg.maxChars === undefined || cfg.maxChars === null ? 0 : Number(cfg.maxChars);
+    const fullPage = Boolean(options && options.fullPage);
     const hasCloud = global.WOY.isCloudMode(cfg);
     const hasLocalKey = Boolean((cfg.geminiApiKey || '').trim());
 
@@ -339,7 +397,7 @@
     if (hasLocalKey) {
       try {
         if (onProgress) onProgress('Gemini Vision AI 辨識手寫字中…');
-        return await recognizeWithGeminiDirect(images.jpegDataUrl, cfg.geminiApiKey.trim(), maxChars);
+        return await recognizeWithGeminiDirect(images.jpegDataUrl, cfg.geminiApiKey.trim(), maxChars, fullPage);
       } catch (err) {
         geminiError = err;
       }
@@ -349,7 +407,7 @@
     if (hasCloud) {
       try {
         if (onProgress) onProgress('透過班級雲端 Gemini AI 辨識中…');
-        return await recognizeWithGasProxy(images.jpegDataUrl, cfg.gasUrl.trim(), maxChars);
+        return await recognizeWithGasProxy(images.jpegDataUrl, cfg.gasUrl.trim(), maxChars, fullPage);
       } catch (err) {
         geminiError = err;
       }
@@ -379,6 +437,7 @@
 
   global.WOY_OCR = {
     cropAndPreprocess,
+    preprocessCanvas,
     recognize
   };
 })(window);

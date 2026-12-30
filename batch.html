@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>年度代表字｜PDF 掃描作業整批辨識</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="batch-body">
+  <main class="batch-shell">
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="brand-title">
+        <div class="brand-seal">批</div>
+        <div>
+          <h1>PDF 掃描作業整批辨識</h1>
+          <p>匯入影印機掃描的全班學習單 PDF 或多張圖片，一鍵辨識並送出到文字牆</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <a id="linkToScanner" href="index.html" class="btn btn-secondary btn-sm">📱 手機掃描</a>
+        <a id="linkToWall" href="wall.html" class="btn btn-primary btn-sm">🖥️ 前往文字牆</a>
+      </div>
+    </header>
+
+    <!-- Status & Quick Room Bar -->
+    <div class="status-strip">
+      <div class="status-left">
+        <span id="connectionBadge" class="badge badge-local">💻 本機試用模式</span>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
+          <span>匯入班級代碼：</span>
+          <input id="batchRoomInput" type="text" class="input-field" style="width:110px;padding:4px 9px;font-size:13px;" placeholder="例如 801" />
+        </label>
+        <select id="batchMaxChars" class="input-field" style="width:auto;padding:4px 10px;font-size:13px;">
+          <option value="0">不限字數（單字／多字詞皆辨識）</option>
+          <option value="1">僅限單一字</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span id="engineBadgeTop" class="badge badge-ai">Gemini AI 優先</span>
+      </div>
+    </div>
+
+    <!-- Step 1: Upload Dropzone -->
+    <section class="card">
+      <div id="dropZone" class="drop-zone">
+        <div class="drop-icon">📄</div>
+        <h2>拖曳或點選「掃描作業 PDF 檔案」（亦可一次選多張 JPG／PNG）</h2>
+        <p>支援多頁 PDF（例如影印機掃描全班 30 份學習單合成的單一 PDF），檔案完全在瀏覽器解析，不外洩原始作業檔。</p>
+        <label class="btn btn-primary btn-lg" style="cursor:pointer;margin-top:6px;">
+          📂 選擇 PDF 或圖片檔案
+          <input id="batchFileInput" type="file" accept="application/pdf,.pdf,image/*" multiple class="hidden" />
+        </label>
+      </div>
+      <div id="parseProgressWrap" class="batch-progress-wrap hidden">
+        <div class="progress-text-row">
+          <span id="parseProgressText">正在解析 PDF 頁面…</span>
+          <span id="parseProgressPct">0%</span>
+        </div>
+        <div class="progress-track"><div id="parseProgressBar" class="progress-fill"></div></div>
+      </div>
+    </section>
+
+    <!-- Step 2: Preview, Rotate & Optional Global Crop Box -->
+    <section id="setupSection" class="card hidden">
+      <div class="batch-section-head">
+        <div>
+          <h2 style="margin:0;font-size:17px;">步驟 2：確認方向與辨識範圍（已載入 <strong id="loadedPageCount">0</strong> 頁）</h2>
+          <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">
+            若使用 Gemini AI，預設「整頁智慧辨識」即可自動找出代表字、座號與理由；若想只辨識特定格子，可切換「框選固定區域」拖曳框出代表字位置並套用全部頁面。
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btnRotateAll" type="button" class="btn btn-secondary btn-sm">🔄 全部順時針轉 90°</button>
+          <button id="btnClearFiles" type="button" class="btn btn-danger btn-sm">🗑️ 清空重選檔案</button>
+        </div>
+      </div>
+
+      <div class="batch-setup-grid">
+        <!-- Left: Interactive Page Preview & Crop Canvas -->
+        <div class="preview-stage-col">
+          <div class="preview-nav">
+            <button id="btnPrevPreview" type="button" class="btn btn-secondary btn-sm">◀ 上一頁</button>
+            <span id="previewPageLabel" style="font-weight:700;font-size:14px;">第 1 / 1 頁</span>
+            <button id="btnNextPreview" type="button" class="btn btn-secondary btn-sm">下一頁 ▶</button>
+          </div>
+          <div id="cropStage" class="crop-stage">
+            <canvas id="previewCanvas"></canvas>
+            <div id="cropRectOverlay" class="crop-rect-overlay hidden"></div>
+          </div>
+          <div id="cropTipText" class="crop-tip">目前為「整頁 AI 智慧辨識」模式（如需精準框選特定格子，請點右側「框選固定區域」）</div>
+        </div>
+
+        <!-- Right: Mode & Run Controls -->
+        <div class="setup-controls-col">
+          <div class="mode-card-group">
+            <label class="mode-radio-card active" id="modeFullCard">
+              <input type="radio" name="cropMode" value="full" checked />
+              <div>
+                <strong>✨ 整頁 AI 智慧辨識（推薦）</strong>
+                <p>自動從整張學習單中辨識年度代表字（含多字詞），並一併擷取座號／姓名與選擇理由。</p>
+              </div>
+            </label>
+            <label class="mode-radio-card" id="modeCropCard">
+              <input type="radio" name="cropMode" value="crop" />
+              <div>
+                <strong>✂️ 框選固定區域（套用全部頁面）</strong>
+                <p>在左側預覽圖拖曳畫出「年度代表字」欄位框，全班每頁都會精準裁切同一位置辨識（離線 OCR 必用）。</p>
+              </div>
+            </label>
+          </div>
+
+          <div id="cropBoxActions" class="hidden" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+            <span id="cropStatusText" style="font-size:13px;color:var(--text-muted);flex:1;">尚未框選，請在左側圖上按住拖曳</span>
+            <button id="btnResetCrop" type="button" class="btn btn-secondary btn-sm">清除框選</button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <button id="btnStartBatchOcr" type="button" class="btn btn-primary btn-lg" style="width:100%;">
+              🤖 開始整批辨識（共 <span id="btnStartCount">0</span> 頁）
+            </button>
+            <div id="ocrControlRow" class="hidden" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button id="btnPauseBatch" type="button" class="btn btn-secondary">⏸ 暫停</button>
+              <button id="btnRetryFailed" type="button" class="btn btn-secondary">🔁 重試未辨識頁</button>
+            </div>
+          </div>
+
+          <div id="batchOcrProgressWrap" class="batch-progress-wrap hidden" style="margin-top:12px;">
+            <div class="progress-text-row">
+              <span id="batchOcrProgressText">準備辨識中…</span>
+              <span id="batchOcrProgressPct">0%</span>
+            </div>
+            <div class="progress-track"><div id="batchOcrProgressBar" class="progress-fill"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Batch Review List -->
+    <section id="reviewSection" class="card hidden">
+      <div class="batch-section-head">
+        <div>
+          <h2 style="margin:0;font-size:17px;">步驟 3：檢視並微調辨識結果</h2>
+          <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">
+            點擊縮圖可放大檢視原稿，空白頁或封面請取消勾選；所有欄位皆可直接修改。
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btnSelectValid" type="button" class="btn btn-secondary btn-sm">☑️ 全選有字頁</button>
+          <button id="btnSelectNone" type="button" class="btn btn-secondary btn-sm">⬜ 全部取消</button>
+        </div>
+      </div>
+
+      <div id="reviewGrid" class="review-grid"></div>
+    </section>
+  </main>
+
+  <!-- Sticky Bottom Submit Bar -->
+  <div id="stickySubmitBar" class="sticky-submit-bar hidden">
+    <div class="sticky-submit-inner">
+      <div class="sticky-summary">
+        已勾選 <strong id="selectedCountVal">0</strong> 筆有效年度代表字
+        <span style="opacity:0.75;">（匯入班級：<strong id="stickyRoomVal">801</strong>）</span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <span id="submitProgressLabel" style="font-size:13px;font-weight:700;color:var(--primary);"></span>
+        <button id="btnBatchSubmit" type="button" class="btn btn-primary btn-lg">
+          🚀 一鍵整批送出到文字牆
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zoom Lightbox Modal -->
+  <div id="zoomModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:760px;">
+      <div class="modal-header">
+        <h3 id="zoomModalTitle">第 1 頁原稿預覽</h3>
+        <button id="btnCloseZoom" type="button" class="modal-close">×</button>
+      </div>
+      <div style="text-align:center;max-height:72dvh;overflow:auto;background:#f1f5f9;border-radius:12px;padding:10px;">
+        <img id="zoomModalImg" alt="放大原稿" style="max-width:100%;height:auto;border-radius:8px;" />
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/ocr.js"></script>
+  <script src="js/batch.js"></script>
+</body>
+</html>

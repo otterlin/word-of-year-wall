@@ -81,9 +81,17 @@
     $('syncDot').className = 'pulse-dot' + (isCloud ? '' : ' local');
     $('syncStatusText').textContent = isCloud ? '雲端試算表即時同步中' : '本機試用模式（可開啟設定串接試算表）';
 
-    // 同步掃描頁連結
+    // 同步掃描頁與 PDF 整批連結
     const scanUrl = buildScannerJoinUrl();
     $('linkToScanner').href = scanUrl;
+    if ($('linkToBatch')) {
+      const batchUrl = new URL('batch.html', window.location.href);
+      if (cfg.gasUrl && cfg.gasUrl !== WOY.DEFAULT_CONFIG.gasUrl) {
+        batchUrl.searchParams.set('gas', cfg.gasUrl);
+      }
+      if (cfg.room) batchUrl.searchParams.set('room', cfg.room);
+      $('linkToBatch').href = batchUrl.toString();
+    }
 
     // 填入設定欄
     $('cfgWallTitle').value = cfg.wallTitle || '年度代表字文字牆';
