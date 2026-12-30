@@ -9,6 +9,7 @@
   const DEFAULT_CONFIG = {
     gasUrl: 'https://script.google.com/macros/s/AKfycbwiXNcpEIaACJju-64ODDpk1scDBn_83E151cRu0PoFQ1FTr8UYLea760846V_wFzSWCg/exec',
     room: '801',
+    lastSingleRoom: '801',
     geminiApiKey: '',
     enginePreference: 'auto', // 'auto' | 'gemini' | 'tesseract'
     maxChars: 0, // 0 = 自動（單字、2字、3字以上成語短詞皆完整辨識）, 1 = 強制單字

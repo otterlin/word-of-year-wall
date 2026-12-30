@@ -72,7 +72,12 @@
     cfg = WOY.loadConfig();
     document.body.dataset.theme = cfg.theme || 'paper';
     $('wallTitleDisplay').textContent = cfg.wallTitle || '年度代表字文字牆';
-    $('roomChipVal').textContent = cfg.room || '801';
+    const isAllMode = String(cfg.room || '').toUpperCase() === 'ALL';
+    $('roomChipVal').textContent = isAllMode ? '全校 (ALL)' : (cfg.room || '801');
+    if ($('btnSchoolStats')) {
+      $('btnSchoolStats').textContent = isAllMode ? '🏫 全校統計（檢視中）' : '🏫 全校統計';
+      $('btnSchoolStats').classList.toggle('wall-btn-school-active', isAllMode);
+    }
     if ($('charLenFilter')) {
       $('charLenFilter').value = cfg.charLenFilter || 'all';
     }
@@ -108,7 +113,10 @@
     if (cfg.gasUrl && cfg.gasUrl !== WOY.DEFAULT_CONFIG.gasUrl) {
       u.searchParams.set('gas', cfg.gasUrl);
     }
-    if (cfg.room) u.searchParams.set('room', cfg.room);
+    const targetRoom = String(cfg.room || '').toUpperCase() === 'ALL'
+      ? (cfg.lastSingleRoom || '801')
+      : (cfg.room || '801');
+    if (targetRoom) u.searchParams.set('room', targetRoom);
     if (Number(cfg.maxChars) === 1) u.searchParams.set('maxChars', '1');
     return u.toString();
   }
@@ -225,14 +233,19 @@
     });
     $('btnSaveWallSettings').addEventListener('click', () => {
       const sec = Math.max(2, Math.min(30, Number($('cfgPollSec').value) || 3));
-      cfg = WOY.saveConfig({
+      const newRoom = $('cfgRoom').value.trim() || '801';
+      const patch = {
         wallTitle: $('cfgWallTitle').value.trim() || '年度代表字文字牆',
         gasUrl: $('cfgGasUrl').value.trim(),
-        room: $('cfgRoom').value.trim() || '801',
+        room: newRoom,
         theme: $('cfgTheme').value,
         pollIntervalMs: sec * 1000,
         teacherPin: $('cfgTeacherPin').value.trim() || '1234'
-      });
+      };
+      if (newRoom.toUpperCase() !== 'ALL') {
+        patch.lastSingleRoom = newRoom;
+      }
+      cfg = WOY.saveConfig(patch);
       applyConfigToUI();
       prevCountMap = new Map();
       hasLoadedOnce = false;
@@ -263,6 +276,22 @@
     $('adminModal').addEventListener('click', (e) => {
       if (e.target === $('adminModal')) $('adminModal').classList.remove('open');
     });
+
+    // 全校統計彈窗
+    $('btnSchoolStats').addEventListener('click', openSchoolStatsModal);
+    $('btnCloseSchoolStats').addEventListener('click', () => $('schoolStatsModal').classList.remove('open'));
+    $('schoolStatsModal').addEventListener('click', (e) => {
+      if (e.target === $('schoolStatsModal')) $('schoolStatsModal').classList.remove('open');
+    });
+    $('btnSwitchToAllWall').addEventListener('click', () => {
+      switchWallRoom('ALL');
+      $('schoolStatsModal').classList.remove('open');
+    });
+    $('btnSwitchBackClass').addEventListener('click', () => {
+      switchWallRoom(cfg.lastSingleRoom || '801');
+      $('schoolStatsModal').classList.remove('open');
+    });
+    $('btnExportSchoolCsv').addEventListener('click', exportSchoolCsv);
 
     // 教師合併字詞
     $('btnMergeWords').addEventListener('click', async () => {
@@ -422,16 +451,18 @@
     }, 3200);
   }
 
-  function openWordDetail(word) {
-    const found = (currentData.words || []).find((w) => w.word === word);
+  function openWordDetail(word, customData) {
+    const src = customData || currentData;
+    const isSchoolView = Boolean(customData) || String(cfg.room || '').toUpperCase() === 'ALL';
+    const found = (src.words || []).find((w) => w.word === word);
     if (!found) return;
 
-    const total = Math.max(1, currentData.totalSubmissions || 1);
+    const total = Math.max(1, src.totalSubmissions || 1);
     const pct = Math.round((found.count / total) * 100);
-    const rank = (currentData.words || []).findIndex((w) => w.word === word) + 1;
+    const rank = (src.words || []).findIndex((w) => w.word === word) + 1;
 
     $('detailChar').textContent = found.word;
-    $('detailMeta').textContent = `第 ${rank} 名 ・ 共 ${found.count} 票（佔全班 ${pct}%）`;
+    $('detailMeta').textContent = `第 ${rank} 名 ・ 共 ${found.count} 票（佔${isSchoolView ? '全校' : '全班'} ${pct}%）`;
 
     const list = $('detailEntryList');
     list.innerHTML = '';
@@ -443,12 +474,15 @@
       entries.forEach((e) => {
         const row = document.createElement('div');
         row.className = 'entry-item';
+        const roomTag = isSchoolView && e.room
+          ? `<span style="display:inline-block;background:#e2e8f0;color:#334155;font-size:11px;padding:1px 6px;border-radius:6px;margin-right:5px;">${escapeHtml(e.room)}</span>`
+          : '';
         const who = e.student ? escapeHtml(e.student) : '匿名同學';
         const reason = e.reason ? escapeHtml(e.reason) : '<span style="color:#94a3b8;">（未填寫理由）</span>';
         const timeStr = e.timestamp ? new Date(e.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
         row.innerHTML = `
           <div>
-            <div style="font-weight:700;margin-bottom:2px;">${who} <span class="entry-meta">${timeStr}</span></div>
+            <div style="font-weight:700;margin-bottom:2px;">${roomTag}${who} <span class="entry-meta">${timeStr}</span></div>
             <div>${reason}</div>
           </div>
         `;
@@ -538,8 +572,158 @@
   }
 
   function exportCsv() {
-    const entries = currentData.entries || [];
-    if (entries.length === 0) {
+    downloadEntriesCsv(currentData.entries || [], cfg.room || 'ALL');
+  }
+
+  let cachedSchoolData = null;
+
+  function switchWallRoom(targetRoom) {
+    const clean = String(targetRoom || '801').trim() || '801';
+    const patch = { room: clean };
+    if (String(cfg.room || '').toUpperCase() !== 'ALL' && clean.toUpperCase() === 'ALL') {
+      patch.lastSingleRoom = cfg.room || '801';
+    } else if (clean.toUpperCase() !== 'ALL') {
+      patch.lastSingleRoom = clean;
+    }
+    cfg = WOY.saveConfig(patch);
+    applyConfigToUI();
+    prevCountMap = new Map();
+    hasLoadedOnce = false;
+    refreshData(true);
+    WOY.showToast(clean.toUpperCase() === 'ALL' ? '🏫 已切換為「全校文字牆」即時投影！' : `已切換至班級「${clean}」文字牆`);
+  }
+
+  async function openSchoolStatsModal() {
+    $('schoolStatsModal').classList.add('open');
+    $('schoolStatsLoading').classList.remove('hidden');
+    $('schoolStatsBody').classList.add('hidden');
+    $('schoolStatsLoading').textContent = '正在彙整全校各班資料…';
+
+    try {
+      const allCfg = Object.assign({}, cfg, { room: 'ALL' });
+      const data = await WOY.fetchWallData(allCfg);
+      cachedSchoolData = data;
+      renderSchoolStats(data);
+      $('schoolStatsLoading').classList.add('hidden');
+      $('schoolStatsBody').classList.remove('hidden');
+    } catch (err) {
+      $('schoolStatsLoading').textContent = '讀取全校資料失敗：' + err.message;
+    }
+  }
+
+  function renderSchoolStats(data) {
+    const words = data.words || [];
+    const totalVotes = data.totalSubmissions || 0;
+    const rooms = data.rooms || [];
+
+    // 依各班彙整統計（利用每個字的 entries 精準統計，不受 entries 筆數截斷影響）
+    const classMap = {};
+    rooms.forEach((r) => {
+      classMap[r] = { room: r, total: 0, wordCounts: {} };
+    });
+    words.forEach((w) => {
+      (w.entries || []).forEach((e) => {
+        const r = String(e.room || '未分類').trim();
+        if (!classMap[r]) classMap[r] = { room: r, total: 0, wordCounts: {} };
+        classMap[r].total += 1;
+        classMap[r].wordCounts[w.word] = (classMap[r].wordCounts[w.word] || 0) + 1;
+      });
+    });
+
+    const classList = Object.values(classMap).sort((a, b) => b.total - a.total || a.room.localeCompare(b.room, 'zh-Hant'));
+
+    $('kpiTotalVotes').textContent = String(totalVotes);
+    $('kpiTotalRooms').textContent = String(classList.length);
+    $('kpiUniqueWords').textContent = String(words.length);
+    $('kpiTopWord').textContent = words.length > 0 ? words[0].word : '—';
+
+    const isAllMode = String(cfg.room || '').toUpperCase() === 'ALL';
+    $('btnSwitchToAllWall').classList.toggle('hidden', isAllMode);
+    $('btnSwitchBackClass').classList.toggle('hidden', !isAllMode);
+    $('btnSwitchBackClass').textContent = `🔙 切回單班（${cfg.lastSingleRoom || '801'}）`;
+
+    // 渲染全校 Top 10 橫條圖
+    const barsEl = $('schoolTopBars');
+    barsEl.innerHTML = '';
+    if (words.length === 0) {
+      barsEl.innerHTML = '<div class="entry-item">目前全校尚無任何投稿紀錄</div>';
+    } else {
+      const top10 = words.slice(0, 10);
+      const maxC = Math.max(1, top10[0].count);
+      top10.forEach((w, idx) => {
+        const pct = totalVotes > 0 ? Math.round((w.count / totalVotes) * 100) : 0;
+        const barWidth = Math.max(6, Math.round((w.count / maxC) * 100));
+        const row = document.createElement('div');
+        row.className = 'school-bar-row';
+        row.title = '點擊切換至全校文字牆並查看感言';
+        row.innerHTML = `
+          <span class="sb-rank">${idx + 1}</span>
+          <span class="sb-word">${escapeHtml(w.word)}</span>
+          <div class="sb-track"><div class="sb-fill" style="width:${barWidth}%;"></div></div>
+          <span class="sb-num"><strong>${w.count}</strong> 票 (${pct}%)</span>
+        `;
+        row.addEventListener('click', () => {
+          $('schoolStatsModal').classList.remove('open');
+          openWordDetail(w.word, cachedSchoolData);
+        });
+        barsEl.appendChild(row);
+      });
+    }
+
+    // 渲染各班級統計列表
+    const clsEl = $('schoolClassList');
+    clsEl.innerHTML = '';
+    if (classList.length === 0) {
+      clsEl.innerHTML = '<div class="entry-item">目前尚無班級紀錄</div>';
+    } else {
+      classList.forEach((c) => {
+        const sortedW = Object.entries(c.wordCounts).sort((a, b) => b[1] - a[1]);
+        const topW = sortedW.length > 0 ? `${sortedW[0][0]}（${sortedW[0][1]}票）` : '—';
+        const isCurrent = String(cfg.room || '') === c.room;
+        const row = document.createElement('div');
+        row.className = 'school-class-item';
+        row.innerHTML = `
+          <div>
+            <strong style="font-size:15px;">${escapeHtml(c.room)}</strong>
+            ${isCurrent ? '<span class="badge badge-ai" style="margin-left:6px;">目前檢視</span>' : ''}
+            <div class="entry-meta">共 ${c.total} 票 ・ ${sortedW.length} 個不同字詞 ・ 班級第一名：<strong style="color:var(--primary);">${escapeHtml(topW)}</strong></div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm">切換此班</button>
+        `;
+        row.querySelector('button').addEventListener('click', () => {
+          switchWallRoom(c.room);
+          $('schoolStatsModal').classList.remove('open');
+        });
+        clsEl.appendChild(row);
+      });
+    }
+  }
+
+  function exportSchoolCsv() {
+    if (!cachedSchoolData) {
+      WOY.showToast('尚無全校資料可匯出');
+      return;
+    }
+    // 優先從所有字的 entries 還原全校完整明細（不受 300 筆預覽限制）
+    const allRows = [];
+    (cachedSchoolData.words || []).forEach((w) => {
+      (w.entries || []).forEach((e) => {
+        allRows.push({
+          timestamp: e.timestamp || '',
+          room: e.room || '',
+          word: w.word || '',
+          student: e.student || '',
+          reason: e.reason || '',
+          engine: ''
+        });
+      });
+    });
+    allRows.sort((a, b) => (a.room || '').localeCompare(b.room || '', 'zh-Hant') || (b.timestamp > a.timestamp ? 1 : -1));
+    downloadEntriesCsv(allRows.length > 0 ? allRows : (cachedSchoolData.entries || []), '全校統計');
+  }
+
+  function downloadEntriesCsv(entries, label) {
+    if (!entries || entries.length === 0) {
       WOY.showToast('目前無資料可匯出');
       return;
     }
@@ -560,10 +744,10 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `年度代表字_${cfg.room || 'ALL'}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `年度代表字_${label}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    WOY.showToast('已下載班級 CSV 統計資料！');
+    WOY.showToast(`已下載「${label}」CSV 統計資料！`);
   }
 
   function escapeHtml(s) {
