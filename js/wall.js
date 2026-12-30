@@ -39,11 +39,43 @@
     restartPolling();
   }
 
+  const FILTER_LABELS = {
+    all: '全部字數',
+    '1': '單字（1字）',
+    '2': '2字詞（剛好2字）',
+    '2+': '2字以上（≥2字）',
+    '3+': '大於2字（3字以上）'
+  };
+
+  function getFilteredWords() {
+    const allWords = currentData.words || [];
+    const mode = cfg.charLenFilter || 'all';
+    if (mode === 'all') return allWords;
+    return allWords.filter((item) => {
+      const len = Array.from(String(item.word || '')).length;
+      if (mode === '1') return len === 1;
+      if (mode === '2') return len === 2;
+      if (mode === '2+') return len >= 2;
+      if (mode === '3+') return len > 2;
+      return true;
+    });
+  }
+
+  function updateStatCounters() {
+    const filtered = getFilteredWords();
+    const filteredVotes = filtered.reduce((sum, w) => sum + (w.count || 0), 0);
+    $('totalVotesVal').textContent = String(filteredVotes);
+    $('uniqueWordsVal').textContent = String(filtered.length);
+  }
+
   function applyConfigToUI() {
     cfg = WOY.loadConfig();
     document.body.dataset.theme = cfg.theme || 'paper';
     $('wallTitleDisplay').textContent = cfg.wallTitle || '年度代表字文字牆';
     $('roomChipVal').textContent = cfg.room || '801';
+    if ($('charLenFilter')) {
+      $('charLenFilter').value = cfg.charLenFilter || 'all';
+    }
 
     const isCloud = WOY.isCloudMode(cfg);
     $('syncDot').className = 'pulse-dot' + (isCloud ? '' : ' local');
@@ -71,6 +103,24 @@
   }
 
   function bindEvents() {
+    // 字數篩選
+    $('charLenFilter').addEventListener('change', () => {
+      const val = $('charLenFilter').value || 'all';
+      cfg = WOY.saveConfig({ charLenFilter: val });
+      updateStatCounters();
+      renderWall(false);
+      renderPodium();
+      WOY.showToast('文字牆字數篩選：' + (FILTER_LABELS[val] || '全部字數'));
+    });
+
+    $('btnResetFilter').addEventListener('click', () => {
+      cfg = WOY.saveConfig({ charLenFilter: 'all' });
+      $('charLenFilter').value = 'all';
+      updateStatCounters();
+      renderWall(false);
+      renderPodium();
+    });
+
     // 主題快速循環切換
     $('btnCycleTheme').addEventListener('click', () => {
       const order = ['paper', 'neon', 'festival'];
@@ -133,14 +183,19 @@
 
     // 匯出 PNG 海報
     $('btnExportPng').addEventListener('click', () => {
-      if (!currentData.words || currentData.words.length === 0) {
-        WOY.showToast('目前尚無文字資料可匯出');
+      const wordsToExport = getFilteredWords();
+      if (!wordsToExport || wordsToExport.length === 0) {
+        WOY.showToast('目前篩選條件下尚無文字資料可匯出');
         return;
       }
-      WOY_CLOUD.exportPosterPng(currentData.words, {
+      const totalVotes = wordsToExport.reduce((s, w) => s + (w.count || 0), 0);
+      const filterSuffix = cfg.charLenFilter && cfg.charLenFilter !== 'all'
+        ? ` ・ 篩選：${FILTER_LABELS[cfg.charLenFilter] || cfg.charLenFilter}`
+        : '';
+      WOY_CLOUD.exportPosterPng(wordsToExport, {
         theme: cfg.theme || 'paper',
         title: cfg.wallTitle || '年度代表字文字牆',
-        subtitle: `班級：${cfg.room || 'ALL'} ｜ 共 ${currentData.totalSubmissions} 人次參與・${currentData.uniqueWords} 個代表字`
+        subtitle: `班級：${cfg.room || 'ALL'} ｜ 共 ${totalVotes} 人次參與・${wordsToExport.length} 個代表字${filterSuffix}`
       });
       WOY.showToast('已下載高解析度文字牆 PNG 海報！');
     });
@@ -262,8 +317,7 @@
       const changedWords = detectChanges(data.words || []);
       currentData = data;
 
-      $('totalVotesVal').textContent = String(data.totalSubmissions || 0);
-      $('uniqueWordsVal').textContent = String(data.uniqueWords || 0);
+      updateStatCounters();
 
       const timeStr = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const modeLabel = WOY.isCloudMode(cfg) ? '雲端同步' : '本機即時同步';
@@ -298,10 +352,23 @@
   }
 
   function renderWall(useAnimationDiff) {
-    const words = currentData.words || [];
+    const words = getFilteredWords();
+    const totalAll = (currentData.words || []).length;
     if (words.length === 0) {
       stageEl.innerHTML = '';
       emptyWall.classList.remove('hidden');
+      const isFilteredEmpty = totalAll > 0 && (cfg.charLenFilter || 'all') !== 'all';
+      $('btnResetFilter').classList.toggle('hidden', !isFilteredEmpty);
+      $('btnEmptyQr').classList.toggle('hidden', isFilteredEmpty);
+      $('btnLoadDemo').classList.toggle('hidden', isFilteredEmpty);
+      if (isFilteredEmpty) {
+        const label = FILTER_LABELS[cfg.charLenFilter] || cfg.charLenFilter;
+        $('emptyWallTitle').textContent = `目前沒有符合「${label}」的文字`;
+        $('emptyWallDesc').textContent = `班級目前已有 ${totalAll} 個不同詞語，可點下方按鈕恢復顯示全部字數。`;
+      } else {
+        $('emptyWallTitle').textContent = '等待全班掃描年度代表字…';
+        $('emptyWallDesc').textContent = '出現越多次的字，畫面上的字體就會越大！點選下方「顯示學生掃碼 QR Code」讓同學用手機掃描學習單，或先載入示範資料預覽效果。';
+      }
       return;
     }
     emptyWall.classList.add('hidden');
@@ -313,10 +380,13 @@
   }
 
   function renderPodium() {
-    const top = (currentData.words || []).slice(0, 5);
+    const top = getFilteredWords().slice(0, 5);
     podiumStrip.innerHTML = '';
     if (top.length === 0) {
-      podiumStrip.innerHTML = '<span style="font-size:13px;opacity:0.75;">等待同學掃描學習單送出第一個年度代表字…</span>';
+      const msg = (currentData.words || []).length > 0 && (cfg.charLenFilter || 'all') !== 'all'
+        ? '目前篩選條件無符合字詞'
+        : '等待同學掃描學習單送出第一個年度代表字…';
+      podiumStrip.innerHTML = `<span style="font-size:13px;opacity:0.75;">${msg}</span>`;
       return;
     }
     const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];

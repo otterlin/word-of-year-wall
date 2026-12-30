@@ -754,6 +754,23 @@ button, input, select, textarea {
   transform: translateY(-1px);
 }
 
+.wall-select {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--wall-border);
+  background: rgba(127, 127, 127, 0.14);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+}
+
+.wall-select option {
+  background: #ffffff;
+  color: #1e2329;
+}
+
 .wall-btn-highlight {
   background: var(--wall-accent);
   color: #111827;

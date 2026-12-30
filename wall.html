@@ -24,6 +24,13 @@
     <div class="wall-toolbar">
       <button id="btnShowQr" type="button" class="wall-btn wall-btn-highlight">📱 學生掃碼加入</button>
       <a id="linkToScanner" href="index.html" target="_blank" class="wall-btn hide-in-present">📸 開啟掃描端</a>
+      <select id="charLenFilter" class="wall-select" title="依文字字數篩選文字牆" aria-label="字數篩選">
+        <option value="all">🔠 全部字數</option>
+        <option value="1">🔠 單字（1字）</option>
+        <option value="2">🔠 2字詞（剛好2字）</option>
+        <option value="2+">🔠 2字以上（≥2字）</option>
+        <option value="3+">🔠 大於2字（3字以上）</option>
+      </select>
       <button id="btnCycleTheme" type="button" class="wall-btn">🎨 切換主題</button>
       <button id="btnToggleCounts" type="button" class="wall-btn">🏷️ 顯示票數</button>
       <button id="btnExportPng" type="button" class="wall-btn hide-in-present">🖼️ 匯出海報</button>
@@ -47,9 +54,10 @@
 
     <div id="emptyWall" class="empty-wall">
       <div class="empty-char">字</div>
-      <h2>等待全班掃描年度代表字…</h2>
-      <p>出現越多次的字，畫面上的字體就會越大！點選下方「顯示學生掃碼 QR Code」讓同學用手機掃描學習單，或先載入示範資料預覽效果。</p>
+      <h2 id="emptyWallTitle">等待全班掃描年度代表字…</h2>
+      <p id="emptyWallDesc">出現越多次的字，畫面上的字體就會越大！點選下方「顯示學生掃碼 QR Code」讓同學用手機掃描學習單，或先載入示範資料預覽效果。</p>
       <div class="empty-actions">
+        <button id="btnResetFilter" type="button" class="btn btn-primary btn-lg hidden">🔠 顯示全部字數</button>
         <button id="btnEmptyQr" type="button" class="btn btn-primary btn-lg">📱 顯示學生掃碼 QR Code</button>
         <button id="btnLoadDemo" type="button" class="btn btn-secondary btn-lg">✨ 載入示範班級資料</button>
       </div>

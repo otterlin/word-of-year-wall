@@ -14,6 +14,7 @@
     maxChars: 0, // 0 = 自動（單字、2字、3字以上成語短詞皆完整辨識）, 1 = 強制單字
     wallTitle: '年度代表字文字牆',
     theme: 'paper', // 'paper' | 'neon' | 'festival'
+    charLenFilter: 'all', // 'all' | '1' | '2' | '2+' | '3+'
     pollIntervalMs: 3500,
     teacherPin: '1234',
     rapidMode: false
