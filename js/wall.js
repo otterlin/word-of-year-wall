@@ -96,7 +96,10 @@
 
   function buildScannerJoinUrl() {
     const u = new URL('index.html', window.location.href);
-    if (cfg.gasUrl) u.searchParams.set('gas', cfg.gasUrl);
+    // 若使用雲端內建預設 GAS 網址，免帶長參數讓 QR Code 更精簡好掃描
+    if (cfg.gasUrl && cfg.gasUrl !== WOY.DEFAULT_CONFIG.gasUrl) {
+      u.searchParams.set('gas', cfg.gasUrl);
+    }
     if (cfg.room) u.searchParams.set('room', cfg.room);
     if (Number(cfg.maxChars) === 1) u.searchParams.set('maxChars', '1');
     return u.toString();

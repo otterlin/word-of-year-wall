@@ -7,7 +7,7 @@
   const CHANNEL_NAME = 'woy_wall_live_channel_v1';
 
   const DEFAULT_CONFIG = {
-    gasUrl: '',
+    gasUrl: 'https://script.google.com/macros/s/AKfycbwiXNcpEIaACJju-64ODDpk1scDBn_83E151cRu0PoFQ1FTr8UYLea760846V_wFzSWCg/exec',
     room: '801',
     geminiApiKey: '',
     enginePreference: 'auto', // 'auto' | 'gemini' | 'tesseract'
@@ -47,11 +47,18 @@
 
     const cfg = Object.assign({}, DEFAULT_CONFIG, saved);
 
-    // 一次性平滑升級：保留使用者已填的 API Key 與 GAS 網址，將舊版預設單字模式切換為不限字數
+    // 一次性平滑升級：保留使用者已填的 API Key 與設定，自動套用多字模式與雲端預設 GAS 網址
     let needSave = false;
     if (!saved._migratedMultiCharV2) {
       cfg.maxChars = 0;
       cfg._migratedMultiCharV2 = true;
+      needSave = true;
+    }
+    if (!saved._migratedDefaultGasV3) {
+      if (!saved.gasUrl) {
+        cfg.gasUrl = DEFAULT_CONFIG.gasUrl;
+      }
+      cfg._migratedDefaultGasV3 = true;
       needSave = true;
     }
 

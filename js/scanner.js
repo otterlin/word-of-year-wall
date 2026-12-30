@@ -62,9 +62,11 @@
     };
     $('engineModeBadge').textContent = engineNames[cfg.enginePreference] || engineNames.auto;
 
-    // 同步文字牆連結帶上相同參數
+    // 同步文字牆連結帶上相同參數（使用預設雲端 GAS 網址時免帶長參數）
     const wallUrl = new URL('wall.html', window.location.href);
-    if (cfg.gasUrl) wallUrl.searchParams.set('gas', cfg.gasUrl);
+    if (cfg.gasUrl && cfg.gasUrl !== WOY.DEFAULT_CONFIG.gasUrl) {
+      wallUrl.searchParams.set('gas', cfg.gasUrl);
+    }
     if (cfg.room) wallUrl.searchParams.set('room', cfg.room);
     $('linkToWall').href = wallUrl.toString();
 
