@@ -8,7 +8,7 @@
   let cfg = WOY.loadConfig();
   let mediaStream = null;
   let cameraActive = false;
-  let scanBoxSize = 'md'; // 'sm' | 'md' | 'lg'
+  let scanBoxSize = 'wide'; // 'sm' | 'md' | 'wide' | 'lg'
   let lastEngineUsed = 'manual';
   let localHistory = [];
   let uploadedImageEl = null; // 若使用系統相機或相簿匯入圖片
@@ -69,6 +69,8 @@
     $('linkToWall').href = wallUrl.toString();
 
     rapidToggle.checked = Boolean(cfg.rapidMode);
+    const isSingleOnly = Number(cfg.maxChars) === 1;
+    $('btnToggleWordMode').textContent = isSingleOnly ? '目前：僅限單字' : '目前：不限字數';
     updateScanBoxStyle();
 
     // 填入設定彈窗欄位
@@ -76,17 +78,32 @@
     $('cfgRoom').value = cfg.room || '801';
     $('cfgGeminiKey').value = cfg.geminiApiKey || '';
     $('cfgEngine').value = cfg.enginePreference || 'auto';
-    $('cfgMaxChars').value = String(cfg.maxChars || 1);
+    $('cfgMaxChars').value = String(cfg.maxChars === undefined || cfg.maxChars === null ? 0 : cfg.maxChars);
   }
 
   function updateScanBoxStyle() {
     scanBox.className = 'scan-box';
-    if (Number(cfg.maxChars) > 1) {
+    if (scanBoxSize === 'wide') {
       scanBox.classList.add('mode-word');
-      $('scanHintText').textContent = '將學習單上的「年度代表字詞」對準黃框內';
+      $('scanHintText').textContent = '將學習單上的「年度代表字／詞語」對準黃框內';
     } else {
       scanBox.classList.add('size-' + scanBoxSize);
-      $('scanHintText').textContent = '將學習單上的「年度代表字」對準黃框內';
+      $('scanHintText').textContent = Number(cfg.maxChars) === 1
+        ? '將學習單上的「單一年度代表字」對準黃框內'
+        : '將學習單上的「年度代表字／詞語」對準黃框內';
+    }
+  }
+
+  function adjustWordInputSize() {
+    const len = (wordInput.value || '').trim().length;
+    if (len <= 2) {
+      wordInput.style.fontSize = '44px';
+    } else if (len <= 4) {
+      wordInput.style.fontSize = '30px';
+    } else if (len <= 8) {
+      wordInput.style.fontSize = '22px';
+    } else {
+      wordInput.style.fontSize = '16px';
     }
   }
 
@@ -102,20 +119,17 @@
         document.querySelectorAll('[data-box-size]').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         scanBoxSize = btn.dataset.boxSize;
-        if (Number(cfg.maxChars) > 1) {
-          cfg = WOY.saveConfig({ maxChars: 1 });
-        }
         updateScanBoxStyle();
       });
     });
 
-    // 單字 / 短詞快速切換
+    // 不限字數 / 僅限單字快速切換
     $('btnToggleWordMode').addEventListener('click', () => {
-      const next = Number(cfg.maxChars) === 1 ? 4 : 1;
+      const next = Number(cfg.maxChars) === 1 ? 0 : 1;
       cfg = WOY.saveConfig({ maxChars: next });
-      $('btnToggleWordMode').textContent = next === 1 ? '目前：單字' : '目前：2~4字詞';
+      $('btnToggleWordMode').textContent = next === 1 ? '目前：僅限單字' : '目前：不限字數';
       updateScanBoxStyle();
-      WOY.showToast(next === 1 ? '已切換為「單字」辨識模式' : '已切換為「短詞（2~4字）」辨識模式');
+      WOY.showToast(next === 1 ? '已切換為「僅限單字」模式' : '已切換為「不限字數」模式（單字、2字、3字以上皆完整辨識）');
     });
 
     rapidToggle.addEventListener('change', () => {
@@ -136,6 +150,7 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    wordInput.addEventListener('input', adjustWordInputSize);
     wordInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') handleSubmit();
     });
@@ -156,10 +171,9 @@
         room: $('cfgRoom').value.trim() || '801',
         geminiApiKey: $('cfgGeminiKey').value.trim(),
         enginePreference: $('cfgEngine').value,
-        maxChars: Number($('cfgMaxChars').value) || 1
+        maxChars: Number($('cfgMaxChars').value) === 1 ? 1 : 0
       });
       applyConfigToUI();
-      $('btnToggleWordMode').textContent = Number(cfg.maxChars) === 1 ? '目前：單字' : '目前：2~4字詞';
       $('settingsModal').classList.remove('open');
       WOY.showToast('設定已儲存！');
     });
@@ -335,6 +349,7 @@
   function showConfirmPanel(result) {
     confirmCard.classList.remove('hidden');
     wordInput.value = result.word || '';
+    adjustWordInputSize();
     engineBadge.textContent = result.engineLabel || 'AI 辨識';
 
     candidatesRow.innerHTML = '';
@@ -352,6 +367,7 @@
         chip.textContent = c;
         chip.addEventListener('click', () => {
           wordInput.value = c;
+          adjustWordInputSize();
           candidatesRow.querySelectorAll('.candidate-chip').forEach((el) => el.classList.remove('active'));
           chip.classList.add('active');
         });

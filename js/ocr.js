@@ -158,7 +158,7 @@
     const base64 = jpegDataUrl.split(',')[1];
     const promptText = maxChars === 1
       ? '這張圖片是臺灣學生在學習單上手寫的「年度代表字」（通常是 1 個繁體中文字，也可能是鉛筆、原子筆或毛筆手寫字；請專注辨識畫面中央最醒目的手寫字，忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"單一繁體中文字","candidates":["第1可能字","第2可能字","第3可能字"],"confidence":0.95}。若看不出文字，word 回傳空字串。'
-      : '這張圖片是臺灣學生在學習單上手寫的「年度代表字詞」（1 到 4 個繁體中文字；請專注辨識畫面中央最醒目的手寫字，忽略周圍印刷文字或格線）。請只回傳純 JSON，格式：{"word":"辨識出的繁體中文","candidates":["第1可能","第2可能","第3可能"],"confidence":0.95}。若看不出文字，word 回傳空字串。';
+      : '這張圖片是臺灣學生在學習單上手寫的「年度代表字或代表詞語」（可能是 1 個字、2 個字，也可能是 3 個字以上的詞語、四字成語或短句；請完整辨識畫面中央最醒目的所有手寫字，不要截斷成單字，並忽略周圍印刷說明文字或格線）。請只回傳純 JSON，格式：{"word":"完整辨識出的繁體中文","candidates":["最可能完整結果","第2可能結果","第3可能結果"],"confidence":0.95}。若看不出文字，word 回傳空字串。';
 
     const payload = {
       contents: [
@@ -219,7 +219,7 @@
       action: 'recognize',
       imageBase64: jpegDataUrl,
       mimeType: 'image/jpeg',
-      maxChars: maxChars || 1
+      maxChars: maxChars === undefined || maxChars === null ? 0 : maxChars
     });
     if (!res.ok) {
       const err = new Error(res.error || '後端 AI 辨識失敗');
@@ -278,11 +278,11 @@
         }
       });
       await tesseractWorker.setParameters({
-        tessedit_pageseg_mode: maxChars === 1 ? '10' : '7' // 10=Single character, 7=Single line
+        tessedit_pageseg_mode: maxChars === 1 ? '10' : '6' // 10=Single character, 6=Multi-character block/line
       });
     } else {
       await tesseractWorker.setParameters({
-        tessedit_pageseg_mode: maxChars === 1 ? '10' : '7'
+        tessedit_pageseg_mode: maxChars === 1 ? '10' : '6'
       });
     }
 
@@ -290,19 +290,19 @@
     const rawText = (data && data.text) ? data.text : '';
     let word = global.WOY.sanitizeWord(rawText);
     if (maxChars === 1 && word.length > 1) {
-      // 取第一個中文字優先
+      // 強制單字模式才取第一個中文字
       const zh = word.match(/[\u4e00-\u9fff]/);
       word = zh ? zh[0] : word.charAt(0);
     }
 
     const candidates = [];
     if (word) candidates.push(word);
-    if (data && Array.isArray(data.symbols)) {
+    if (maxChars === 1 && data && Array.isArray(data.symbols)) {
       data.symbols.forEach((sym) => {
         if (sym && Array.isArray(sym.choices)) {
           sym.choices.forEach((c) => {
             const cw = global.WOY.sanitizeWord(c.text);
-            if (cw && cw.length <= (maxChars || 1)) candidates.push(cw);
+            if (cw && cw.length === 1) candidates.push(cw);
           });
         }
       });
@@ -325,7 +325,7 @@
    */
   async function recognize(images, cfg, onProgress) {
     const pref = cfg.enginePreference || 'auto';
-    const maxChars = Number(cfg.maxChars || 1);
+    const maxChars = cfg.maxChars === undefined || cfg.maxChars === null ? 0 : Number(cfg.maxChars);
     const hasCloud = global.WOY.isCloudMode(cfg);
     const hasLocalKey = Boolean((cfg.geminiApiKey || '').trim());
 

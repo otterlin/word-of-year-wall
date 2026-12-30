@@ -11,7 +11,7 @@
     room: '801',
     geminiApiKey: '',
     enginePreference: 'auto', // 'auto' | 'gemini' | 'tesseract'
-    maxChars: 1, // 1 = 單字模式, 4 = 短詞模式
+    maxChars: 0, // 0 = 自動（單字、2字、3字以上成語短詞皆完整辨識）, 1 = 強制單字
     wallTitle: '年度代表字文字牆',
     theme: 'paper', // 'paper' | 'neon' | 'festival'
     pollIntervalMs: 3500,
@@ -31,7 +31,7 @@
   function sanitizeWord(raw) {
     let s = String(raw || '').trim();
     s = s.replace(/[\s「」『』《》〈〉【】()（）\[\]'".,。，、！？!?:：;；~～\-_]/g, '');
-    if (s.length > 6) s = s.slice(0, 6);
+    if (s.length > 20) s = s.slice(0, 20);
     return s;
   }
 
@@ -46,30 +46,37 @@
 
     const cfg = Object.assign({}, DEFAULT_CONFIG, saved);
 
+    // 一次性平滑升級：保留使用者已填的 API Key 與 GAS 網址，將舊版預設單字模式切換為不限字數
+    let needSave = false;
+    if (!saved._migratedMultiCharV2) {
+      cfg.maxChars = 0;
+      cfg._migratedMultiCharV2 = true;
+      needSave = true;
+    }
+
     // 支援網址參數自動綁定：?gas=...&room=...&title=...&maxChars=...
     const params = new URLSearchParams(global.location.search);
-    let updatedFromUrl = false;
     if (params.has('gas')) {
       cfg.gasUrl = params.get('gas').trim();
-      updatedFromUrl = true;
+      needSave = true;
     }
     if (params.has('room') && params.get('room').trim()) {
       cfg.room = params.get('room').trim();
-      updatedFromUrl = true;
+      needSave = true;
     }
     if (params.has('title') && params.get('title').trim()) {
       cfg.wallTitle = params.get('title').trim();
-      updatedFromUrl = true;
+      needSave = true;
     }
     if (params.has('maxChars')) {
       const mc = Number(params.get('maxChars'));
-      if (mc === 1 || mc === 4) {
+      if (mc === 0 || mc === 1) {
         cfg.maxChars = mc;
-        updatedFromUrl = true;
+        needSave = true;
       }
     }
 
-    if (updatedFromUrl) {
+    if (needSave) {
       saveConfig(cfg);
     }
     return cfg;
@@ -339,21 +346,21 @@
     const samplePool = [
       { word: '韌', count: 11, reasons: ['遇到困難還是撐過來了！', '段考前咬牙拼完，覺得自己變強韌', '練球受傷沒有放棄', '今年學會不輕易認輸'] },
       { word: '變', count: 8, reasons: ['升上新年級，生活變化好大', '學會用 AI 工具幫自己學習', '換了新班級認識很多好朋友'] },
-      { word: '穩', count: 7, reasons: ['心態比以前穩重許多', '希望明年成績穩穩進步', '每天規律唸書不熬夜'] },
-      { word: '衝', count: 6, reasons: ['社團成果發表全力衝刺！', '大隊接力衝出班上最佳紀錄'] },
-      { word: '樂', count: 5, reasons: ['跟同學一起做專題很快樂', '每天都要開開心心'] },
-      { word: '醒', count: 4, reasons: ['終於醒悟不能再拖延交作業了', '找到自己想努力的方向'] },
-      { word: '夢', count: 4, reasons: ['朝夢想中的高中邁進', '參加科展實現小小夢想'] },
+      { word: '破繭而出', count: 7, reasons: ['突破自己的舒適圈，上台不再害怕', '克服數學弱科大幅進步！'] },
+      { word: '穩', count: 6, reasons: ['心態比以前穩重許多', '希望明年成績穩穩進步', '每天規律唸書不熬夜'] },
+      { word: '勇敢追夢', count: 5, reasons: ['參加科展與機器人比賽實現夢想', '朝理想的高中邁進'] },
+      { word: '衝', count: 5, reasons: ['社團成果發表全力衝刺！', '大隊接力衝出班上最佳紀錄'] },
+      { word: '樂', count: 4, reasons: ['跟同學一起做專題很快樂', '每天都要開開心心'] },
+      { word: '腳踏實地', count: 4, reasons: ['不再臨時抱佛腳，每天累積實力'] },
+      { word: '醒', count: 3, reasons: ['終於醒悟不能再拖延交作業了', '找到自己想努力的方向'] },
+      { word: '順心如意', count: 3, reasons: ['希望全班與家人都平安順心'] },
       { word: '忙', count: 3, reasons: ['補習、社團跟段考忙翻了'] },
-      { word: '暖', count: 3, reasons: ['感謝同學在我低潮時拉我一把'] },
-      { word: '光', count: 3, reasons: ['成為自己與別人的光'] },
+      { word: '暖', count: 2, reasons: ['感謝同學在我低潮時拉我一把'] },
+      { word: '不放棄', count: 2, reasons: ['再難的實作題也要做到成功為止'] },
       { word: '創', count: 2, reasons: ['生科課做出了自己的雷切與機器人！'] },
-      { word: '拼', count: 2, reasons: ['為會考提早開始拼'] },
-      { word: '勇', count: 2, reasons: ['勇敢上台發表不再發抖'] },
       { word: '和', count: 1, reasons: ['希望家人同學平安和樂'] },
       { word: '靜', count: 1, reasons: ['學會靜下心閱讀'] },
-      { word: '飛', count: 1, reasons: ['想飛去日本畢業旅行'] },
-      { word: '盼', count: 1, reasons: ['期盼新的一年事事順心'] },
+      { word: '天天開心', count: 1, reasons: ['保持好心情迎接每一天'] },
       { word: '燃', count: 1, reasons: ['運動會全班燃起來了'] }
     ];
 

@@ -85,13 +85,15 @@
     const baseMaxFont = Math.min(220, Math.max(72, minSide * 0.30 * densityBoost));
     const baseMinFont = Math.max(24, Math.min(46, baseMaxFont * 0.22));
 
-    // 多階段自動縮放重試，確保所有字都完整落於畫面內不重疊
-    const scaleAttempts = [1.0, 0.86, 0.74, 0.62, 0.50];
+    // 多階段自動縮放重試，確保所有字（含大於 2 個字的多字詞與成語）都完整落於畫面內不重疊、絕不遺漏
+    const scaleAttempts = [1.0, 0.88, 0.76, 0.65, 0.55, 0.45, 0.36, 0.28];
     let bestPlaced = [];
 
-    for (const scale of scaleAttempts) {
+    for (let attemptIdx = 0; attemptIdx < scaleAttempts.length; attemptIdx++) {
+      const scale = scaleAttempts[attemptIdx];
+      const isLastAttempt = attemptIdx === scaleAttempts.length - 1;
       const maxFont = baseMaxFont * scale;
-      const minFont = Math.max(18, baseMinFont * scale);
+      const minFont = Math.max(16, baseMinFont * scale);
       const placed = [];
       let allFit = true;
 
@@ -113,25 +115,43 @@
           fontSize = Math.round(minFont + Math.pow(norm, 0.78) * (maxFont - minFont));
         }
 
-        // 多字詞稍微收斂避免寬度爆框
-        if (item.word.length >= 3) {
-          fontSize = Math.round(fontSize * 0.72);
-        } else if (item.word.length === 2) {
+        // 多字詞（大於 2 個字以上）依字數平滑調整字級，同時限制最大寬度不超出畫面比例
+        const charLen = item.word.length;
+        if (charLen >= 6) {
+          fontSize = Math.round(fontSize * 0.48);
+        } else if (charLen >= 4) {
+          fontSize = Math.round(fontSize * 0.58);
+        } else if (charLen === 3) {
+          fontSize = Math.round(fontSize * 0.68);
+        } else if (charLen === 2) {
           fontSize = Math.round(fontSize * 0.84);
         }
-        fontSize = Math.max(18, fontSize);
 
-        const box = measureBox(ctx, item.word, fontSize);
+        // 依容器寬度自動夾限字級，避免長詞寬度超出螢幕而放不下
+        const maxAllowedW = (width - safeMarginX * 2) * (i === 0 ? 0.72 : 0.54);
+        const estW = fontSize * Math.max(1, charLen) * 1.05 + 24;
+        if (estW > maxAllowedW) {
+          fontSize = Math.floor((maxAllowedW - 24) / (Math.max(1, charLen) * 1.05));
+        }
+        fontSize = Math.max(15, fontSize);
+
+        let box = measureBox(ctx, item.word, fontSize);
+        if (box.w > width - safeMarginX * 2) {
+          const shrink = (width - safeMarginX * 2) / box.w;
+          fontSize = Math.max(14, Math.floor(fontSize * shrink));
+          box = measureBox(ctx, item.word, fontSize);
+        }
+
         const h = hashWord(item.word);
         const startAngle = i === 0 ? 0 : ((h % 360) * Math.PI) / 180;
 
         let chosen = null;
-        const maxSteps = 900;
-        const stepRadius = Math.max(3.5, minSide * 0.0065);
+        const maxSteps = 1200;
+        const stepRadius = Math.max(3.0, minSide * 0.0058);
 
         for (let step = 0; step < maxSteps; step++) {
-          const r = step === 0 && i === 0 ? 0 : step * stepRadius * 0.32;
-          const angle = startAngle + step * 0.34;
+          const r = step === 0 && i === 0 ? 0 : step * stepRadius * 0.30;
+          const angle = startAngle + step * 0.31;
           const x = cx + Math.cos(angle) * r * aspect;
           const y = cy + Math.sin(angle) * r;
 
@@ -161,7 +181,15 @@
 
         if (!chosen) {
           allFit = false;
-          break;
+          if (!isLastAttempt) {
+            break;
+          }
+          // 最後一輪保底：絕不遺漏任何字詞（包含超過兩個字的長詞），微縮後找畫面內最適位置
+          fontSize = Math.max(14, Math.round(fontSize * 0.8));
+          box = measureBox(ctx, item.word, fontSize);
+          const fallbackX = Math.max(safeMarginX + box.w / 2, Math.min(width - safeMarginX - box.w / 2, cx + Math.cos(startAngle) * (width * 0.34)));
+          const fallbackY = Math.max(safeMarginY + box.h / 2, Math.min(height - safeMarginY - box.h / 2, cy + Math.sin(startAngle) * (height * 0.36)));
+          chosen = { x: fallbackX, y: fallbackY, w: box.w, h: box.h };
         }
 
         const color = i === 0 ? palette[0] : palette[(h % (palette.length - 1)) + 1];

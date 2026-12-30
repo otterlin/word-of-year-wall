@@ -66,7 +66,7 @@
     const u = new URL('index.html', window.location.href);
     if (cfg.gasUrl) u.searchParams.set('gas', cfg.gasUrl);
     if (cfg.room) u.searchParams.set('room', cfg.room);
-    if (cfg.maxChars && Number(cfg.maxChars) !== 1) u.searchParams.set('maxChars', String(cfg.maxChars));
+    if (Number(cfg.maxChars) === 1) u.searchParams.set('maxChars', '1');
     return u.toString();
   }
 

@@ -63,11 +63,12 @@
       <!-- Frame Size & Word Mode Controls -->
       <div class="frame-controls">
         <div class="segmented" aria-label="掃描框大小">
-          <button type="button" data-box-size="sm">小框</button>
-          <button type="button" data-box-size="md" class="active">中框</button>
+          <button type="button" data-box-size="sm">小方框</button>
+          <button type="button" data-box-size="md">中方框</button>
+          <button type="button" data-box-size="wide" class="active">寬框(多字)</button>
           <button type="button" data-box-size="lg">大框</button>
         </div>
-        <button id="btnToggleWordMode" type="button" class="btn btn-secondary btn-sm">目前：單字</button>
+        <button id="btnToggleWordMode" type="button" class="btn btn-secondary btn-sm">目前：不限字數</button>
       </div>
 
       <!-- Primary Capture Buttons -->
@@ -108,8 +109,8 @@
             id="wordInput"
             type="text"
             class="word-big-input"
-            maxlength="6"
-            placeholder="字"
+            maxlength="20"
+            placeholder="字或詞語"
             autocomplete="off"
           />
         </div>
@@ -176,8 +177,8 @@
       <div class="field-group">
         <label for="cfgMaxChars">預設辨識字數</label>
         <select id="cfgMaxChars" class="input-field">
-          <option value="1">單一年度代表字（建議）</option>
-          <option value="4">年度代表字詞（2～4 字）</option>
+          <option value="0">不限字數（單字、2字、3字以上成語短詞皆完整顯示，建議）</option>
+          <option value="1">僅限單一字</option>
         </select>
       </div>
 
