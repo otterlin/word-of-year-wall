@@ -20,6 +20,8 @@
  */
 
 const SHEET_NAME = '年度代表字紀錄';
+const VOTE_SHEET_NAME = '年度代表字決選票選';
+const VOTE_CANDIDATES = ['樂', '好', '安', '順', '新'];
 const DEFAULT_TEACHER_PIN = '1234';
 const DEFAULT_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 
@@ -116,6 +118,10 @@ function doGet(e) {
       return jsonResponse_(result);
     }
 
+    if (action === 'vote_stats') {
+      return jsonResponse_(buildVoteStats_());
+    }
+
     return jsonResponse_({ ok: false, error: '不支援的 GET action: ' + action });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err && err.message ? err.message : err) });
@@ -146,6 +152,17 @@ function doPost(e) {
 
     if (action === 'batch_submit') {
       return jsonResponse_(handleBatchSubmit_(data));
+    }
+
+    if (action === 'vote') {
+      return jsonResponse_(handleVoteSubmit_(data));
+    }
+
+    if (action === 'vote_clear') {
+      if (!verifyPin_(data.pin)) {
+        return jsonResponse_({ ok: false, error: '教師管理密碼錯誤' });
+      }
+      return jsonResponse_(handleVoteClear_());
     }
 
     if (action === 'delete') {
@@ -564,4 +581,200 @@ function handleRecognize_(data) {
   }
 
   return { ok: false, error: 'Gemini AI 辨識失敗：' + lastError };
+}
+
+/**
+ * ============================================================
+ * 最終年度代表字決選投票（獨立工作表，不影響原本文字牆 643 筆紀錄）
+ * 候選字：樂、好、安、順、新
+ * 班級：一年級(15班)、二年級(16班)、三年級(18班)
+ * ============================================================
+ */
+function getOrCreateVoteSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(VOTE_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(VOTE_SHEET_NAME);
+    const headers = ['ID', '投票時間', '年級', '班級', '座號', '票選代表字', '給2027的話', '狀態'];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(1, 1, 1, headers.length)
+      .setFontWeight('bold')
+      .setBackground('#7f1d1d')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    sheet.setColumnWidths(1, 1, 140);
+    sheet.setColumnWidths(2, 1, 170);
+    sheet.setColumnWidths(3, 1, 80);
+    sheet.setColumnWidths(4, 1, 90);
+    sheet.setColumnWidths(5, 1, 70);
+    sheet.setColumnWidths(6, 1, 100);
+    sheet.setColumnWidths(7, 1, 260);
+    sheet.setColumnWidths(8, 1, 80);
+  }
+  return sheet;
+}
+
+function handleVoteSubmit_(data) {
+  const choice = String(data.choice || '').trim();
+  if (VOTE_CANDIDATES.indexOf(choice) === -1) {
+    return { ok: false, error: '請從候選字（樂、好、安、順、新）擇一投票' };
+  }
+  const grade = String(data.grade || '').trim().substring(0, 12);
+  const className = String(data.className || '').trim().substring(0, 20);
+  if (!grade || !className) {
+    return { ok: false, error: '請先選擇年級與班級' };
+  }
+  const seat = String(data.seat || '').trim().substring(0, 15);
+  const note = String(data.note || '').trim().substring(0, 120);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = getOrCreateVoteSheet_();
+    const id = 'V' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    const now = new Date();
+    sheet.appendRow([id, now, grade, className, seat, choice, note, 'active']);
+    return {
+      ok: true,
+      id: id,
+      grade: grade,
+      className: className,
+      choice: choice,
+      timestamp: now.toISOString()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function buildVoteStats_() {
+  const sheet = getOrCreateVoteSheet_();
+  const lastRow = sheet.getLastRow();
+
+  const counts = {};
+  VOTE_CANDIDATES.forEach(function (c) { counts[c] = 0; });
+  const byGrade = {};
+  const byClass = {};
+  const recentNotes = [];
+  let totalVotes = 0;
+
+  if (lastRow > 1) {
+    const values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+    for (let i = 0; i < values.length; i++) {
+      const row = values[i];
+      const ts = row[1] instanceof Date ? row[1].toISOString() : String(row[1] || '');
+      const grade = String(row[2] || '').trim();
+      const className = String(row[3] || '').trim();
+      const seat = String(row[4] || '').trim();
+      const choice = String(row[5] || '').trim();
+      const note = String(row[6] || '').trim();
+      const status = String(row[7] || 'active').trim().toLowerCase();
+
+      if (status === 'deleted' || VOTE_CANDIDATES.indexOf(choice) === -1) continue;
+      totalVotes++;
+      counts[choice] = (counts[choice] || 0) + 1;
+
+      if (grade) {
+        if (!byGrade[grade]) {
+          byGrade[grade] = { total: 0, counts: {} };
+          VOTE_CANDIDATES.forEach(function (c) { byGrade[grade].counts[c] = 0; });
+        }
+        byGrade[grade].total++;
+        byGrade[grade].counts[choice]++;
+      }
+
+      if (className) {
+        if (!byClass[className]) {
+          byClass[className] = { grade: grade, className: className, total: 0, counts: {} };
+          VOTE_CANDIDATES.forEach(function (c) { byClass[className].counts[c] = 0; });
+        }
+        byClass[className].total++;
+        byClass[className].counts[choice]++;
+      }
+
+      if (note) {
+        recentNotes.push({ timestamp: ts, grade: grade, className: className, seat: seat, choice: choice, note: note });
+      }
+    }
+  }
+
+  recentNotes.reverse();
+
+  return {
+    ok: true,
+    candidates: VOTE_CANDIDATES,
+    totalVotes: totalVotes,
+    counts: counts,
+    byGrade: byGrade,
+    byClass: byClass,
+    recentNotes: recentNotes.slice(0, 60),
+    serverTime: new Date().toISOString()
+  };
+}
+
+function handleVoteClear_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = getOrCreateVoteSheet_();
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) return { ok: true, cleared: 0 };
+    const range = sheet.getRange(2, 8, lastRow - 1, 1);
+    const vals = range.getValues();
+    let cleared = 0;
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || 'active').toLowerCase() !== 'deleted') {
+        vals[i][0] = 'deleted';
+        cleared++;
+      }
+    }
+    range.setValues(vals);
+    return { ok: true, cleared: cleared };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * （選用功能）一鍵產生原生 Google 表單（含一年級15班、二年級16班、三年級18班與樂/好/安/順/新五選一）
+ * 在 Apps Script 編輯器上方下拉選單選擇 createGoogleForm 並按「執行」，即可於執行紀錄取得表單網址！
+ */
+function createGoogleForm() {
+  const form = FormApp.create('大雅國中 2026 年度代表字決選投票');
+  form.setDescription('感謝全校同學熱情參與生命教育月！請選出最能代表今年校園與生活的「年度代表字」（五選一），並預祝大家 2027 年新年快樂！');
+
+  const classList = [];
+  for (let i = 1; i <= 15; i++) classList.push('一年' + i + '班 (1' + (i < 10 ? '0' + i : i) + ')');
+  for (let i = 1; i <= 16; i++) classList.push('二年' + i + '班 (2' + (i < 10 ? '0' + i : i) + ')');
+  for (let i = 1; i <= 18; i++) classList.push('三年' + i + '班 (3' + (i < 10 ? '0' + i : i) + ')');
+
+  form.addListItem()
+    .setTitle('請選擇你的班級')
+    .setChoiceValues(classList)
+    .setRequired(true);
+
+  form.addTextItem()
+    .setTitle('座號（選填，例如：05）')
+    .setRequired(false);
+
+  form.addMultipleChoiceItem()
+    .setTitle('你心中的最終年度代表字是？（五選一）')
+    .setChoiceValues(['樂', '好', '安', '順', '新'])
+    .setRequired(true);
+
+  form.addParagraphTextItem()
+    .setTitle('給 2027 年自己或大雅國中的一句祝福（選填）')
+    .setRequired(false);
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss) {
+    form.setDestination(FormApp.DestinationType.SPREADSHEET, ss.getId());
+  }
+
+  Logger.log('填答網址（分享給學生）：' + form.getPublishedUrl());
+  Logger.log('編輯網址（老師管理用）：' + form.getEditUrl());
+  return {
+    publishedUrl: form.getPublishedUrl(),
+    editUrl: form.getEditUrl()
+  };
 }

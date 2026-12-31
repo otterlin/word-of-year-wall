@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>年度代表字決選投票｜樂・好・安・順・新</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="vote-body">
+  <main class="vote-shell">
+    <!-- Header -->
+    <header class="vote-hero">
+      <div class="vote-hero-top">
+        <div class="brand-title">
+          <div class="brand-seal">選</div>
+          <div>
+            <h1>最終年度代表字決選投票</h1>
+            <p>生命教育月決選五強：樂・好・安・順・新 ｜ 共 49 班參與</p>
+          </div>
+        </div>
+        <div class="top-actions hide-in-public-vote">
+          <button id="btnVoteQr" type="button" class="btn btn-secondary btn-sm">📱 投票 QR</button>
+          <a href="wall.html?view=public&room=ALL" class="btn btn-secondary btn-sm">🖥️ 643字文字牆</a>
+        </div>
+      </div>
+
+      <!-- View Switcher Tabs -->
+      <div class="vote-tabs" id="voteTabs">
+        <button id="tabForm" type="button" class="vote-tab active">🗳️ 我要投票</button>
+        <button id="tabResults" type="button" class="vote-tab">📊 即時開票結果（<span id="tabTotalVotes">0</span> 票）</button>
+      </div>
+    </header>
+
+    <!-- Upgrade / Connection Notice Banner (Hidden when cloud vote_stats works) -->
+    <div id="gasUpgradeBanner" class="vote-notice hidden">
+      <strong>ℹ️ 雲端計票尚待更新後端版本：</strong>
+      偵測到您的 Google Apps Script 尚未更新至含投票功能的新版 <code>Code.gs</code>，目前暫以<strong>本機試投模式</strong>運作。請將專案中最新的 <code>gas/Code.gs</code> 覆蓋貼回 Apps Script 並於「管理部署作業」選「建立新版本」重新部署，即可啟用全校 49 班雲端同步計票！
+    </div>
+
+    <!-- ========================
+         PANEL 1: VOTING FORM
+    ========================= -->
+    <section id="voteFormPanel" class="card vote-form-card">
+      <!-- Already Voted Notice (with Shared PC Reset option) -->
+      <div id="votedSuccessCard" class="voted-success hidden">
+        <div class="voted-stamp" id="votedStampChar">樂</div>
+        <h2>感謝你的投票！🎉</h2>
+        <p id="votedSuccessDesc">已成功紀錄你投下的年度代表字，祝你 2027 年新年快樂！</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px;">
+          <button id="btnGoResults" type="button" class="btn btn-primary btn-lg">📊 查看即時開票結果</button>
+          <button id="btnVoteNextPerson" type="button" class="btn btn-secondary">🔄 換下一位同學投票</button>
+        </div>
+      </div>
+
+      <!-- Active Form -->
+      <form id="voteForm" novalidate>
+        <!-- Step 1: Grade & Class -->
+        <div class="vote-step">
+          <div class="vote-step-title">
+            <span class="step-num">1</span>
+            <span>請選擇年級與班級</span>
+          </div>
+
+          <div class="grade-picker" role="group" aria-label="選擇年級">
+            <button type="button" class="grade-btn active" data-grade="一年級">
+              <strong>一年級</strong>
+              <span>101～115（15班）</span>
+            </button>
+            <button type="button" class="grade-btn" data-grade="二年級">
+              <strong>二年級</strong>
+              <span>201～216（16班）</span>
+            </button>
+            <button type="button" class="grade-btn" data-grade="三年級">
+              <strong>三年級</strong>
+              <span>301～318（18班）</span>
+            </button>
+          </div>
+
+          <div class="class-select-row">
+            <div class="field-group" style="margin:0;">
+              <label for="classSelect">班級（必填）</label>
+              <select id="classSelect" class="input-field" required></select>
+            </div>
+            <div class="field-group" style="margin:0;">
+              <label for="seatInput">座號（選填）</label>
+              <input id="seatInput" type="text" inputmode="numeric" maxlength="6" class="input-field" placeholder="例如：05" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: 5 Finalist Characters -->
+        <div class="vote-step">
+          <div class="vote-step-title">
+            <span class="step-num">2</span>
+            <span>請選出你心中的「最終年度代表字」（五選一）</span>
+          </div>
+
+          <div id="candidateGrid" class="candidate-grid">
+            <button type="button" class="cand-card" data-choice="樂">
+              <span class="cand-char">樂</span>
+              <strong class="cand-name">快樂喜樂</strong>
+              <span class="cand-desc">享受青春每一刻，常保開朗好心情</span>
+              <span class="cand-check">✓ 已選</span>
+            </button>
+            <button type="button" class="cand-card" data-choice="好">
+              <span class="cand-char">好</span>
+              <strong class="cand-name">美好共好</strong>
+              <span class="cand-desc">自己好、班級好，一年比一年更好</span>
+              <span class="cand-check">✓ 已選</span>
+            </button>
+            <button type="button" class="cand-card" data-choice="安">
+              <span class="cand-char">安</span>
+              <strong class="cand-name">平安安心</strong>
+              <span class="cand-desc">平安健康就是福，靜心踏實向前行</span>
+              <span class="cand-check">✓ 已選</span>
+            </button>
+            <button type="button" class="cand-card" data-choice="順">
+              <span class="cand-char">順</span>
+              <strong class="cand-name">順心順利</strong>
+              <span class="cand-desc">課業生活都順遂，迎刃而解不卡關</span>
+              <span class="cand-check">✓ 已選</span>
+            </button>
+            <button type="button" class="cand-card" data-choice="新">
+              <span class="cand-char">新</span>
+              <strong class="cand-name">嶄新突破</strong>
+              <span class="cand-desc">勇敢嘗試新可能，迎向精彩 2027</span>
+              <span class="cand-check">✓ 已選</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3: Optional Blessing -->
+        <div class="vote-step" style="margin-bottom:18px;">
+          <div class="vote-step-title">
+            <span class="step-num">3</span>
+            <span>給 2027 年的一句祝福或期許（選填）</span>
+          </div>
+          <input id="noteInput" type="text" maxlength="100" class="input-field" placeholder="例如：希望 2027 全班開心順心、會考金榜題名！" />
+        </div>
+
+        <button id="btnSubmitVote" type="submit" class="btn btn-primary btn-lg" style="width:100%;">
+          🗳️ 確認送出我的年度代表字一票
+        </button>
+      </form>
+    </section>
+
+    <!-- ========================
+         PANEL 2: LIVE RESULTS
+    ========================= -->
+    <section id="voteResultsPanel" class="hidden">
+      <!-- Top Summary KPIs -->
+      <div class="card">
+        <div class="batch-section-head" style="margin-bottom:12px;">
+          <div>
+            <h2 style="margin:0;font-family:var(--font-serif);font-size:20px;">📊 全校決選即時開票戰況</h2>
+            <p id="resultsSyncInfo" style="margin:2px 0 0;font-size:13px;color:var(--text-muted);">讀取開票資料中…</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btnRefreshResults" type="button" class="btn btn-secondary btn-sm">🔄 立即更新</button>
+            <button id="btnCopyResultLink" type="button" class="btn btn-secondary btn-sm hide-in-public-vote">🔗 複製公開開票連結</button>
+            <button id="btnExportVoteCsv" type="button" class="btn btn-secondary btn-sm hide-in-public-vote">📥 匯出 CSV</button>
+          </div>
+        </div>
+
+        <div class="school-kpi-grid">
+          <div class="school-kpi-card">
+            <div class="kpi-label">總投票數</div>
+            <div id="resTotalVotes" class="kpi-val">0</div>
+          </div>
+          <div class="school-kpi-card">
+            <div class="kpi-label">已參與班級</div>
+            <div id="resActiveClasses" class="kpi-val">0 / 49</div>
+          </div>
+          <div class="school-kpi-card is-top">
+            <div class="kpi-label">目前第一名</div>
+            <div id="resLeaderWord" class="kpi-val">—</div>
+          </div>
+          <div class="school-kpi-card">
+            <div class="kpi-label">最高得票率</div>
+            <div id="resLeaderPct" class="kpi-val">0%</div>
+          </div>
+        </div>
+
+        <!-- 5 Finalist Bars -->
+        <div id="voteBarsList" class="vote-bars-list"></div>
+      </div>
+
+      <!-- Grade Comparison -->
+      <div class="card">
+        <h3 style="margin:0 0 12px;font-family:var(--font-serif);font-size:17px;">🎓 各年級票選分佈比較</h3>
+        <div class="grade-table-wrap">
+          <table class="grade-stats-table">
+            <thead>
+              <tr>
+                <th>年級</th>
+                <th>總票數</th>
+                <th>樂</th>
+                <th>好</th>
+                <th>安</th>
+                <th>順</th>
+                <th>新</th>
+                <th>該年級第一</th>
+              </tr>
+            </thead>
+            <tbody id="gradeTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 49 Classes Breakdown -->
+      <div class="card">
+        <div class="batch-section-head" style="margin-bottom:10px;">
+          <h3 style="margin:0;font-family:var(--font-serif);font-size:17px;">🏫 全校 49 班投票進度一覽</h3>
+          <div class="segmented" id="classGridFilter">
+            <button type="button" class="active" data-gfilter="一年級">一年級(15)</button>
+            <button type="button" data-gfilter="二年級">二年級(16)</button>
+            <button type="button" data-gfilter="三年級">三年級(18)</button>
+            <button type="button" data-gfilter="ALL">全部49班</button>
+          </div>
+        </div>
+        <div id="classMatrixGrid" class="class-matrix-grid"></div>
+      </div>
+
+      <!-- Recent 2027 Blessings -->
+      <div id="notesCard" class="card hidden">
+        <h3 style="margin:0 0 10px;font-family:var(--font-serif);font-size:17px;">✨ 同學給 2027 年的祝福留言</h3>
+        <div id="recentNotesList" class="entry-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Vote QR Code Modal -->
+  <div id="voteQrModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-header">
+        <h3>📱 全校學生掃碼投票 QR Code</h3>
+        <button id="btnCloseVoteQr" type="button" class="modal-close">×</button>
+      </div>
+      <div class="qr-container">
+        <span class="badge badge-ai">決選五強：樂・好・安・順・新</span>
+        <div class="qr-frame">
+          <div id="voteQrHolder"></div>
+        </div>
+        <p style="margin:0;font-size:14px;color:#475569;">
+          請各班同學掃描 QR Code，選擇班級後投下心中的最終年度代表字！
+        </p>
+        <div id="voteQrUrlText" class="qr-url-box"></div>
+        <button id="btnCopyVoteUrl" type="button" class="btn btn-primary" style="width:100%;">📋 複製投票表單網址</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/vote.js"></script>
+</body>
+</html>
