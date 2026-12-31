@@ -22,10 +22,11 @@
     </div>
 
     <div class="wall-toolbar">
-      <button id="btnShowQr" type="button" class="wall-btn wall-btn-highlight">📱 學生掃碼加入</button>
+      <button id="btnShowQr" type="button" class="wall-btn wall-btn-highlight hide-in-public">📱 學生掃碼加入</button>
       <button id="btnSchoolStats" type="button" class="wall-btn">🏫 全校統計</button>
-      <a id="linkToBatch" href="batch.html" target="_blank" class="wall-btn hide-in-present">📄 匯入PDF整批</a>
-      <a id="linkToScanner" href="index.html" target="_blank" class="wall-btn hide-in-present">📸 開啟掃描端</a>
+      <button id="btnPublicShare" type="button" class="wall-btn hide-in-public">🔗 公開分享</button>
+      <a id="linkToBatch" href="batch.html" target="_blank" class="wall-btn hide-in-present hide-in-public">📄 匯入PDF整批</a>
+      <a id="linkToScanner" href="index.html" target="_blank" class="wall-btn hide-in-present hide-in-public">📸 開啟掃描端</a>
       <select id="charLenFilter" class="wall-select" title="依文字字數篩選文字牆" aria-label="字數篩選">
         <option value="all">🔠 全部字數</option>
         <option value="1">🔠 單字（1字）</option>
@@ -36,8 +37,8 @@
       <button id="btnCycleTheme" type="button" class="wall-btn">🎨 切換主題</button>
       <button id="btnToggleCounts" type="button" class="wall-btn">🏷️ 顯示票數</button>
       <button id="btnExportPng" type="button" class="wall-btn hide-in-present">🖼️ 匯出海報</button>
-      <button id="btnOpenAdmin" type="button" class="wall-btn hide-in-present">🛠️ 教師管理</button>
-      <button id="btnWallSettings" type="button" class="wall-btn hide-in-present">⚙️ 設定</button>
+      <button id="btnOpenAdmin" type="button" class="wall-btn hide-in-present hide-in-public">🛠️ 教師管理</button>
+      <button id="btnWallSettings" type="button" class="wall-btn hide-in-present hide-in-public">⚙️ 設定</button>
       <button id="btnRefreshNow" type="button" class="wall-btn hide-in-present" title="立即同步">🔄</button>
       <button id="btnFullscreen" type="button" class="wall-btn" title="全螢幕投影">⛶ 全螢幕</button>
     </div>
@@ -156,7 +157,8 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
           <button id="btnSwitchToAllWall" type="button" class="btn btn-primary btn-sm">🖥️ 切換大螢幕為「全校文字牆」</button>
           <button id="btnSwitchBackClass" type="button" class="btn btn-secondary btn-sm hidden">🔙 切回單班（801）</button>
-          <button id="btnExportSchoolCsv" type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;">📊 匯出全校 CSV</button>
+          <button id="btnCopySchoolPublicLink" type="button" class="btn btn-secondary btn-sm hide-in-public">🔗 複製全校公開分享連結</button>
+          <button id="btnExportSchoolCsv" type="button" class="btn btn-secondary btn-sm hide-in-public" style="margin-left:auto;">📊 匯出全校 CSV</button>
         </div>
 
         <!-- Top 10 Bar Chart -->
@@ -166,6 +168,38 @@
         <!-- Per-Class Breakdown -->
         <div class="school-section-title" style="margin-top:16px;">📋 各班級參與與代表字統計</div>
         <div id="schoolClassList" class="school-class-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Public Share Link Modal (Read-only Result Viewer) -->
+  <div id="publicShareModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:480px;">
+      <div class="modal-header">
+        <h3>🔗 公開分享連結（唯讀文字牆統計）</h3>
+        <button id="btnClosePublicShare" type="button" class="modal-close">×</button>
+      </div>
+
+      <div class="field-group">
+        <label>分享顯示範圍</label>
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+          <button type="button" id="shareScopeCurrent" class="active">目前班級</button>
+          <button type="button" id="shareScopeAll">🏫 全校統計（全部班級）</button>
+        </div>
+      </div>
+
+      <div class="qr-container">
+        <div class="qr-frame">
+          <div id="publicShareQrHolder"></div>
+        </div>
+        <p style="margin:0;font-size:13px;color:#475569;">
+          透過此連結開啟的訪客（家長、同學、校網瀏覽者）<strong>僅能檢視文字牆與統計結果</strong>，所有上傳、管理、刪除與設定按鈕皆自動隱藏。
+        </p>
+        <div id="publicShareUrlText" class="qr-url-box"></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px;width:100%;">
+          <button id="btnCopyPublicUrl" type="button" class="btn btn-primary">📋 複製公開分享連結</button>
+          <a id="btnPreviewPublicUrl" href="#" target="_blank" class="btn btn-secondary">↗️ 預覽</a>
+        </div>
       </div>
     </div>
   </div>

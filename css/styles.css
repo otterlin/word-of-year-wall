@@ -1209,6 +1209,11 @@ button, input, select, textarea {
   display: none;
 }
 
+/* Public read-only share mode */
+.wall-body.public-view .hide-in-public {
+  display: none !important;
+}
+
 @media (max-width: 640px) {
   .wall-header {
     padding: 10px 12px;

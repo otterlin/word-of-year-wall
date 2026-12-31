@@ -7,6 +7,8 @@
   const $ = (id) => document.getElementById(id);
 
   let cfg = WOY.loadConfig();
+  const isPublicView = WOY.isPublicViewMode();
+  let shareScope = 'current'; // 'current' | 'ALL'
   let currentData = { words: [], entries: [], totalSubmissions: 0, uniqueWords: 0, rooms: [] };
   let prevCountMap = new Map();
   let hasLoadedOnce = false;
@@ -19,7 +21,19 @@
   const emptyWall = $('emptyWall');
   const podiumStrip = $('podiumStrip');
 
+  function saveWallCfg(patch) {
+    if (isPublicView) {
+      cfg = Object.assign({}, cfg, patch);
+      return cfg;
+    }
+    cfg = WOY.saveConfig(patch);
+    return cfg;
+  }
+
   function init() {
+    if (isPublicView) {
+      document.body.classList.add('public-view');
+    }
     applyConfigToUI();
     bindEvents();
 
@@ -69,7 +83,9 @@
   }
 
   function applyConfigToUI() {
-    cfg = WOY.loadConfig();
+    if (!isPublicView) {
+      cfg = WOY.loadConfig();
+    }
     document.body.dataset.theme = cfg.theme || 'paper';
     $('wallTitleDisplay').textContent = cfg.wallTitle || '年度代表字文字牆';
     const isAllMode = String(cfg.room || '').toUpperCase() === 'ALL';
@@ -84,7 +100,9 @@
 
     const isCloud = WOY.isCloudMode(cfg);
     $('syncDot').className = 'pulse-dot' + (isCloud ? '' : ' local');
-    $('syncStatusText').textContent = isCloud ? '雲端試算表即時同步中' : '本機試用模式（可開啟設定串接試算表）';
+    $('syncStatusText').textContent = isPublicView
+      ? '唯讀統計檢視（自動即時更新）'
+      : (isCloud ? '雲端試算表即時同步中' : '本機試用模式（可開啟設定串接試算表）');
 
     // 同步掃描頁與 PDF 整批連結
     const scanUrl = buildScannerJoinUrl();
@@ -125,7 +143,7 @@
     // 字數篩選
     $('charLenFilter').addEventListener('change', () => {
       const val = $('charLenFilter').value || 'all';
-      cfg = WOY.saveConfig({ charLenFilter: val });
+      saveWallCfg({ charLenFilter: val });
       updateStatCounters();
       renderWall(false);
       renderPodium();
@@ -133,7 +151,7 @@
     });
 
     $('btnResetFilter').addEventListener('click', () => {
-      cfg = WOY.saveConfig({ charLenFilter: 'all' });
+      saveWallCfg({ charLenFilter: 'all' });
       $('charLenFilter').value = 'all';
       updateStatCounters();
       renderWall(false);
@@ -146,7 +164,7 @@
       const labels = { paper: '書法宣紙', neon: '星夜霓虹', festival: '慶典紅金' };
       const idx = order.indexOf(cfg.theme || 'paper');
       const next = order[(idx + 1) % order.length];
-      cfg = WOY.saveConfig({ theme: next });
+      saveWallCfg({ theme: next });
       document.body.dataset.theme = next;
       renderWall(false);
       WOY.showToast('已切換主題：' + labels[next]);
@@ -293,6 +311,46 @@
     });
     $('btnExportSchoolCsv').addEventListener('click', exportSchoolCsv);
 
+    // 公開分享連結彈窗
+    if ($('btnPublicShare')) {
+      $('btnPublicShare').addEventListener('click', () => openPublicShareModal('current'));
+    }
+    if ($('btnCopySchoolPublicLink')) {
+      $('btnCopySchoolPublicLink').addEventListener('click', async () => {
+        const url = buildPublicShareUrl('ALL');
+        try {
+          await navigator.clipboard.writeText(url);
+          WOY.showToast('已複製「全校公開分享連結」（唯讀統計結果）！');
+        } catch (_) {
+          $('schoolStatsModal').classList.remove('open');
+          openPublicShareModal('ALL');
+        }
+      });
+    }
+    $('btnClosePublicShare').addEventListener('click', () => $('publicShareModal').classList.remove('open'));
+    $('publicShareModal').addEventListener('click', (e) => {
+      if (e.target === $('publicShareModal')) $('publicShareModal').classList.remove('open');
+    });
+    $('shareScopeCurrent').addEventListener('click', () => {
+      shareScope = 'current';
+      refreshPublicShareModalUI();
+    });
+    $('shareScopeAll').addEventListener('click', () => {
+      shareScope = 'ALL';
+      refreshPublicShareModalUI();
+    });
+    $('btnCopyPublicUrl').addEventListener('click', async () => {
+      const isAllNow = String(cfg.room || '').toUpperCase() === 'ALL';
+      const targetRoom = shareScope === 'ALL' ? 'ALL' : (isAllNow ? (cfg.lastSingleRoom || '801') : (cfg.room || '801'));
+      const url = buildPublicShareUrl(targetRoom);
+      try {
+        await navigator.clipboard.writeText(url);
+        WOY.showToast('已複製公開分享連結！可直接貼給家長、同學或校網');
+      } catch (_) {
+        WOY.showToast('請手動選取上方連結複製');
+      }
+    });
+
     // 教師合併字詞
     $('btnMergeWords').addEventListener('click', async () => {
       const fromWord = $('mergeFromInput').value.trim();
@@ -360,7 +418,7 @@
       updateStatCounters();
 
       const timeStr = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      const modeLabel = WOY.isCloudMode(cfg) ? '雲端同步' : '本機即時同步';
+      const modeLabel = isPublicView ? '公開統計檢視' : (WOY.isCloudMode(cfg) ? '雲端同步' : '本機即時同步');
       $('syncStatusText').textContent = `${modeLabel}｜更新於 ${timeStr}`;
 
       renderWall(true);
@@ -399,12 +457,15 @@
       emptyWall.classList.remove('hidden');
       const isFilteredEmpty = totalAll > 0 && (cfg.charLenFilter || 'all') !== 'all';
       $('btnResetFilter').classList.toggle('hidden', !isFilteredEmpty);
-      $('btnEmptyQr').classList.toggle('hidden', isFilteredEmpty);
-      $('btnLoadDemo').classList.toggle('hidden', isFilteredEmpty);
+      $('btnEmptyQr').classList.toggle('hidden', isFilteredEmpty || isPublicView);
+      $('btnLoadDemo').classList.toggle('hidden', isFilteredEmpty || isPublicView);
       if (isFilteredEmpty) {
         const label = FILTER_LABELS[cfg.charLenFilter] || cfg.charLenFilter;
         $('emptyWallTitle').textContent = `目前沒有符合「${label}」的文字`;
         $('emptyWallDesc').textContent = `班級目前已有 ${totalAll} 個不同詞語，可點下方按鈕恢復顯示全部字數。`;
+      } else if (isPublicView) {
+        $('emptyWallTitle').textContent = '目前尚無年度代表字統計資料';
+        $('emptyWallDesc').textContent = '待班級完成掃描投稿後，此頁面會自動更新顯示文字牆結果。';
       } else {
         $('emptyWallTitle').textContent = '等待全班掃描年度代表字…';
         $('emptyWallDesc').textContent = '出現越多次的字，畫面上的字體就會越大！點選下方「顯示學生掃碼 QR Code」讓同學用手機掃描學習單，或先載入示範資料預覽效果。';
@@ -585,12 +646,72 @@
     } else if (clean.toUpperCase() !== 'ALL') {
       patch.lastSingleRoom = clean;
     }
-    cfg = WOY.saveConfig(patch);
+    saveWallCfg(patch);
     applyConfigToUI();
     prevCountMap = new Map();
     hasLoadedOnce = false;
     refreshData(true);
     WOY.showToast(clean.toUpperCase() === 'ALL' ? '🏫 已切換為「全校文字牆」即時投影！' : `已切換至班級「${clean}」文字牆`);
+  }
+
+  function buildPublicShareUrl(targetRoom) {
+    const u = new URL('wall.html', window.location.href);
+    u.searchParams.set('view', 'public');
+    u.searchParams.set('room', targetRoom || cfg.room || '801');
+    if (cfg.theme && cfg.theme !== 'paper') {
+      u.searchParams.set('theme', cfg.theme);
+    }
+    if (cfg.charLenFilter && cfg.charLenFilter !== 'all') {
+      u.searchParams.set('filter', cfg.charLenFilter);
+    }
+    if (cfg.wallTitle && cfg.wallTitle !== WOY.DEFAULT_CONFIG.wallTitle) {
+      u.searchParams.set('title', cfg.wallTitle);
+    }
+    if (cfg.gasUrl && cfg.gasUrl !== WOY.DEFAULT_CONFIG.gasUrl) {
+      u.searchParams.set('gas', cfg.gasUrl);
+    }
+    return u.toString();
+  }
+
+  function openPublicShareModal(initialScope) {
+    const isAllNow = String(cfg.room || '').toUpperCase() === 'ALL';
+    shareScope = initialScope === 'ALL' || isAllNow ? 'ALL' : 'current';
+    const singleLabel = isAllNow ? (cfg.lastSingleRoom || '801') : (cfg.room || '801');
+    $('shareScopeCurrent').textContent = `目前班級（${singleLabel}）`;
+    refreshPublicShareModalUI();
+    $('publicShareModal').classList.add('open');
+  }
+
+  function refreshPublicShareModalUI() {
+    const isAllNow = String(cfg.room || '').toUpperCase() === 'ALL';
+    const singleRoom = isAllNow ? (cfg.lastSingleRoom || '801') : (cfg.room || '801');
+    const targetRoom = shareScope === 'ALL' ? 'ALL' : singleRoom;
+
+    $('shareScopeCurrent').classList.toggle('active', shareScope !== 'ALL');
+    $('shareScopeAll').classList.toggle('active', shareScope === 'ALL');
+
+    const url = buildPublicShareUrl(targetRoom);
+    $('publicShareUrlText').textContent = url;
+    $('btnPreviewPublicUrl').href = url;
+
+    const holder = $('publicShareQrHolder');
+    holder.innerHTML = '';
+    if (typeof window.QRCode === 'function') {
+      try {
+        new window.QRCode(holder, {
+          text: url,
+          width: 220,
+          height: 220,
+          colorDark: '#111827',
+          colorLight: '#ffffff',
+          correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
+        });
+      } catch (_) {
+        renderQrFallbackImg(holder, url);
+      }
+    } else {
+      renderQrFallbackImg(holder, url);
+    }
   }
 
   async function openSchoolStatsModal() {

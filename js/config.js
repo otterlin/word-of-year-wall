@@ -37,6 +37,12 @@
     return s;
   }
 
+  function isPublicViewMode() {
+    const params = new URLSearchParams(global.location.search);
+    const v = String(params.get('view') || '').toLowerCase();
+    return v === 'public' || v === 'readonly' || params.get('public') === '1';
+  }
+
   function loadConfig() {
     let saved = {};
     try {
@@ -47,6 +53,7 @@
     }
 
     const cfg = Object.assign({}, DEFAULT_CONFIG, saved);
+    const publicMode = isPublicViewMode();
 
     // 一次性平滑升級：保留使用者已填的 API Key 與設定，自動套用多字模式與雲端預設 GAS 網址
     let needSave = false;
@@ -63,7 +70,7 @@
       needSave = true;
     }
 
-    // 支援網址參數自動綁定：?gas=...&room=...&title=...&maxChars=...
+    // 支援網址參數自動綁定：?gas=...&room=...&title=...&maxChars=...&theme=...&filter=...
     const params = new URLSearchParams(global.location.search);
     if (params.has('gas')) {
       cfg.gasUrl = params.get('gas').trim();
@@ -77,6 +84,14 @@
       cfg.wallTitle = params.get('title').trim();
       needSave = true;
     }
+    if (params.has('theme') && ['paper', 'neon', 'festival'].includes(params.get('theme').trim())) {
+      cfg.theme = params.get('theme').trim();
+      needSave = true;
+    }
+    if (params.has('filter') && ['all', '1', '2', '2+', '3+'].includes(params.get('filter').trim())) {
+      cfg.charLenFilter = params.get('filter').trim();
+      needSave = true;
+    }
     if (params.has('maxChars')) {
       const mc = Number(params.get('maxChars'));
       if (mc === 0 || mc === 1) {
@@ -85,7 +100,8 @@
       }
     }
 
-    if (needSave) {
+    // 公開分享唯讀模式不覆蓋本機教師原本儲存的設定
+    if (needSave && !publicMode) {
       saveConfig(cfg);
     }
     return cfg;
@@ -477,6 +493,7 @@
   global.WOY = {
     DEFAULT_CONFIG,
     sanitizeWord,
+    isPublicViewMode,
     loadConfig,
     saveConfig,
     isCloudMode,
